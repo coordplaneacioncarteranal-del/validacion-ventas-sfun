@@ -329,6 +329,126 @@ def fetch_plans(s):
     return plans
 
 
+def build_plan_param_summary(sp):
+    """Resumen compacto de los parametros del Plan en SFUN para anexar a cada fila."""
+    if not sp:
+        return "Plan no encontrado en SFUN"
+    parts = [
+        "Inactivo" if int(sp.get("deshabilitado") or 0) else "Activo",
+        sp.get("company") or "",
+        f"Tipo:{sp.get('tipo_contrato') or '—'}",
+    ]
+    vm = f2(sp.get("valor_mensual"))
+    if vm > 0:
+        parts.append(f"Base:${vm:,.0f}")
+    amin, amax, atot = i2(sp.get("afiliados_min"), 0), i2(sp.get("afiliados_max"), 0), i2(sp.get("afiliados_totales"), 0)
+    exc_ok = int(sp.get("enables_exeed_benef_limit") or 0)
+    parts.append(f"Af:{amin}-{atot or amax}" + ("(exc)" if exc_ok else ""))
+    emin, emax = i2(sp.get("edad_min"), 0), i2(sp.get("edad_max"), 0)
+    if emin or emax:
+        parts.append(f"Ed:{emin}-{emax}")
+    excs = sp.get("table_exedentes_values") or []
+    if excs:
+        es = ",".join(f"{r.get('old_range')}:${f2(r.get('value_ex')):,.0f}" for r in excs)
+        parts.append(f"Exc:[{es}]")
+    rests = sp.get("restrictions") or []
+    if rests:
+        rs = ",".join(f"{r.get('operator')} {r.get('edad_restrict')}" for r in rests)
+        parts.append(f"Rest:[{rs}]")
+    if int(sp.get("aplicar_condiciones_parentesco") or 0):
+        parts.append(f"Par:{len(sp.get('parentescos_en_plan') or [])}")
+    emx = i2(sp.get("edad_mascotas"), 0)
+    if emx or int(sp.get("mascotas_incluidas") or 0):
+        parts.append(f"Masc≤{emx}a")
+    cans = sp.get("canales_plan") or []
+    if cans:
+        cs = ",".join(f"{c.get('canal')}{'(CI)' if int(c.get('tiene_ci') or 0) else ''}" for c in cans if c.get("canal"))
+        parts.append(f"Can:[{cs}]")
+    muns = len(sp.get("municipios_en_plan") or [])
+    if muns:
+        parts.append(f"Mun:{muns}")
+    servs = sp.get("servicios_comple") or []
+    if servs:
+        n_auto = sum(1 for x in servs if int(x.get("agregar_aut_contrato") or 0))
+        parts.append(f"Serv:{len(servs)}({n_auto} auto)")
+    if int(sp.get("requiere_seguro_vida") or 0):
+        parts.append("ReqSegVida")
+    return " | ".join(p for p in parts if p)
+
+
+def export_plan_catalog(plans, bib):
+    """Exporta todos los parametros de los 41 planes de SFUN."""
+    out = {}
+    for pname, sp in sorted(plans.items()):
+        in_bib = pname in bib
+        out[pname] = {
+            "name": pname,
+            "url": f"{BASE_URL}/app/plan/{requests.utils.quote(pname)}",
+            "en_biblia": in_bib,
+            "company": sp.get("company") or "",
+            "tipo_plan": sp.get("tipo_de_plan") or "",
+            "tipo_contrato": sp.get("tipo_contrato") or "",
+            "modalidad": sp.get("modalidad") or "",
+            "deshabilitado": int(sp.get("deshabilitado") or 0),
+            "valor_mensual": f2(sp.get("valor_mensual")),
+            "cuota_inscripcion": f2(sp.get("cuota_inscripcion")),
+            "porcentaje": f2(sp.get("porcentaje")),
+            "meses_maximo": i2(sp.get("meses_maximo"), 0),
+            "afiliados_min": i2(sp.get("afiliados_min"), 0),
+            "afiliados_max": i2(sp.get("afiliados_max"), 0),
+            "afiliados_totales": i2(sp.get("afiliados_totales"), 0),
+            "permite_exceder": int(sp.get("enables_exeed_benef_limit") or 0),
+            "benef_with_repatria": i2(sp.get("benef_with_repatria"), 0),
+            "edad_min": i2(sp.get("edad_min"), 0),
+            "edad_max": i2(sp.get("edad_max"), 0),
+            "aplicar_parentesco": int(sp.get("aplicar_condiciones_parentesco") or 0),
+            "admitir_par_no_conf": int(sp.get("admitir_parentescos_no_configurados") or 0),
+            "validar_cant_par": int(sp.get("validar_cantidad_parentesco") or 0),
+            "mascotas_incluidas": int(sp.get("mascotas_incluidas") or 0),
+            "edad_mascotas": i2(sp.get("edad_mascotas"), 0),
+            "edad_min_mascota_meses": i2(sp.get("edad_minima_mascota_meses"), 0),
+            "peso_max_mascota": f2(sp.get("peso_maximo_mascota")),
+            "cantidad_mascotas": i2(sp.get("cantidad_mascotas"), 0),
+            "percent_discount_pet": f2(sp.get("percent_discount_pet")),
+            "solo_especies_lista": int(sp.get("solo_especies_de_la_lista") or 0),
+            "complementarios": int(sp.get("complementarios") or 0),
+            "requiere_seguro_vida": int(sp.get("requiere_seguro_vida") or 0),
+            "municipios": len(sp.get("municipios_en_plan") or []),
+            "canales": [
+                {"canal": c.get("canal"), "ci": int(c.get("tiene_ci") or 0)}
+                for c in (sp.get("canales_plan") or []) if c.get("canal")
+            ],
+            "excedentes": [
+                {"op": r.get("operator_value"), "rango": str(r.get("old_range") or ""), "valor": f2(r.get("value_ex"))}
+                for r in (sp.get("table_exedentes_values") or [])
+            ],
+            "restricciones": [
+                {"cantidad": i2(r.get("cantidad_beneficiarios_restrict"), 0), "op": r.get("operator"), "edad": str(r.get("edad_restrict") or "")}
+                for r in (sp.get("restrictions") or [])
+            ],
+            "especies": [
+                {"especie": e.get("especies"), "valor": f2(e.get("valor"))}
+                for e in (sp.get("lista_especies") or []) if e.get("especies")
+            ],
+            "servicios": [
+                {"servicio": x.get("complementarios"), "valor": f2(x.get("valor")),
+                 "basico": bool(int(x.get("basico") or 0)), "auto": bool(int(x.get("agregar_aut_contrato") or 0))}
+                for x in (sp.get("servicios_comple") or []) if x.get("complementarios")
+            ],
+            "parentescos": [
+                {"parentesco": x.get("parentesco"), "cantidad": i2(x.get("cantidad"), 99),
+                 "edad_min": i2(x.get("edad_minima"), 0), "edad_max": i2(x.get("edad_maxima"), 0)}
+                for x in (sp.get("parentescos_en_plan") or []) if x.get("parentesco")
+            ],
+            "carencias": [
+                {"edad_ini": i2(x.get("edad_inicial"), 0), "edad_fin": i2(x.get("edad_final"), 0), "dias": i2(x.get("dias_carencia"), 0)}
+                for x in (sp.get("carencias_en_plan") or [])
+            ],
+            "resumen": build_plan_param_summary(sp),
+        }
+    return out
+
+
 # ----------------------------------------------------------------- validación
 def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=None):
     motivos = []
@@ -350,20 +470,46 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     ref = pdate(ci.get("creation")) or today
     nb = len(benefs)
     b = bib.get(plan_name)
-    sp = plans.get(plan_name) or {}
+    sp = plans.get(plan_name)
     calc = {}
 
-    # ---------------- PRODUCTO
+    # ---------------- PRODUCTO (todos los planes de SFUN)
     if not plan_name:
         fail(P_PRODUCTO, "Sin producto asignado", "El contrato no tiene Producto Previsión.")
         return motivos, calc
-    if b is None:
-        fail(P_PRODUCTO, "Producto no activo en la biblia", f"'{plan_name}' no está en la biblia de productos activos de Jardines del Renacer.")
-    if sp and int(sp.get("deshabilitado") or 0):
+    if sp is None:
+        fail(P_PRODUCTO, "Producto no existe en SFUN", f"'{plan_name}' no se encontró en /app/plan de SFUN.")
+        return motivos, calc
+    if int(sp.get("deshabilitado") or 0):
         fail(P_PRODUCTO, "Producto deshabilitado en SFUN", f"'{plan_name}' está deshabilitado en SFUN.")
-    tc_ref = (b or {}).get("tipo_contrato") or sp.get("tipo_contrato")
+    sp_comp = (sp.get("company") or "").strip()
+    ci_comp = (ci.get("company") or "").strip()
+    if sp_comp and ci_comp and sp_comp != ci_comp:
+        fail(P_PRODUCTO, "Compañía no coincide con el producto", f"Contrato '{ci_comp}' vs producto '{sp_comp}'.")
+    tc_ref = sp.get("tipo_contrato") or (b or {}).get("tipo_contrato")
     if tc_ref and not tipo_contrato_ok(tc_ref, ci.get("convenio_empresarial")):
         fail(P_PRODUCTO, "Tipo de contrato no permitido", f"Tipo '{ci.get('convenio_empresarial') or 'vacío'}' no permitido; el producto exige '{tc_ref}'.")
+
+    # Reglas efectivas: si está en biblia usa biblia (idéntica a SFUN), si no, usa el Plan directo de SFUN
+    exc_rows = (b["excedentes"] if b else [
+        {"op": r.get("operator_value"), "rango": str(r.get("old_range") or ""), "valor": f2(r.get("value_ex"))}
+        for r in (sp.get("table_exedentes_values") or [])
+    ])
+    par_rows = (b["parentescos"] if b else [
+        {"parentesco": str(r.get("parentesco") or "").strip(), "cantidad": i2(r.get("cantidad"), 99),
+         "edad_min": i2(r.get("edad_minima"), 0), "edad_max": i2(r.get("edad_maxima"), 0)}
+        for r in (sp.get("parentescos_en_plan") or []) if r.get("parentesco")
+    ])
+    esp_rows = (b["especies"] if b else [
+        {"especie": str(e.get("especies") or "").strip(), "valor": f2(e.get("valor"))}
+        for e in (sp.get("lista_especies") or []) if e.get("especies")
+    ])
+    serv_rows = (b["servicios"] if b else [
+        {"servicio": str(x.get("complementarios") or "").strip(), "valor": f2(x.get("valor")),
+         "basico": bool(int(x.get("basico") or 0)), "auto": bool(int(x.get("agregar_aut_contrato") or 0))}
+        for x in (sp.get("servicios_comple") or []) if x.get("complementarios")
+    ])
+    es_masc_plan = "MASCOTA" in norm(plan_name) or "MASCOTA" in norm(sp.get("tipo_contrato")) or norm(sp.get("tipo_de_plan")) == "MASCOTAS"
 
     # edades de beneficiarios
     ages = []
@@ -375,10 +521,9 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             a = age_at(pdate(be.get("fecha_nacimiento")), ref)
         ages.append(a)
 
-    # ---------------- EXCEDENTES / EDAD (biblia)
-    exc_rows = (b or {}).get("excedentes") or []
+    # ---------------- EXCEDENTES / EDAD (Plan SFUN / biblia)
     exc_esperado = 0.0
-    if b is not None and exc_rows and nb:
+    if exc_rows and nb and not es_masc_plan:
         fuera = []
         for be, a in zip(benefs, ages):
             if a is None:
@@ -390,15 +535,27 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
                 exc_esperado += row["valor"]
         if fuera:
             rangos = ", ".join(f"{r['op']} {r['rango']}" for r in exc_rows)
-            fail(P_EXCEDENTES, "Beneficiario fuera de los rangos de edad de la biblia",
+            fail(P_EXCEDENTES, "Beneficiario fuera de los rangos de edad del producto",
                  f"{len(fuera)} fuera de rango ({rangos}): {', '.join(fuera[:4])}.")
     sin_edad = sum(1 for a in ages if a is None)
-    if sin_edad:
+    if sin_edad and not es_masc_plan:
         fail(P_EXCEDENTES, "Beneficiario sin edad / fecha de nacimiento", f"{sin_edad} beneficiario(s) sin edad registrada.")
+
+    # Restricciones especiales de edad (tabla restrictions en Plan SFUN)
+    rests = sp.get("restrictions") or []
+    if rests and nb and not es_masc_plan:
+        for rest in rests:
+            op = rest.get("operator")
+            er = rest.get("edad_restrict")
+            if norm(op) in ("MENOR A", "MENOR O IGUAL A", "ENTRE"):
+                bad_r = [f"{be.get('parentesco') or 'Benef.'} {a}a" for be, a in zip(benefs, ages) if a is not None and not range_match(a, op, er)]
+                if bad_r:
+                    fail(P_EXCEDENTES, "Incumple restricción especial de edad del producto",
+                         f"{len(bad_r)} incumplen '{op} {er}': {', '.join(bad_r[:4])}.")
 
     # Edad del titular (parámetro SFUN del plan)
     emin, emax = i2(sp.get("edad_min"), 0), i2(sp.get("edad_max"), 0)
-    if (emin or emax) and nb:
+    if (emin or emax) and nb and not es_masc_plan:
         edad_tit = age_at(pdate(ci.get("fecha_nacimiento")), ref)
         if edad_tit is None:
             for be, a in zip(benefs, ages):
@@ -418,11 +575,13 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             if tope and edad_tit > tope:
                 fail(P_EXCEDENTES, "Edad del titular fuera de rango", f"Titular con {edad_tit} años; máximo {tope}.")
 
-    # ---------------- PARENTESCOS (biblia)
-    if b is not None and b["parentescos"] and nb:
+    # ---------------- PARENTESCOS (Plan SFUN / biblia)
+    if int(sp.get("aplicar_condiciones_parentesco") or 0) == 1 and par_rows and nb and not es_masc_plan:
         allowed = {}
-        for pr in b["parentescos"]:
+        for pr in par_rows:
             allowed[canon_par(pr["parentesco"], syn)] = pr
+        admitir_no_conf = int(sp.get("admitir_parentescos_no_configurados") or 0)
+        val_cant = int(sp.get("validar_cantidad_parentesco") or 0)
         cnt = Counter()
         no_perm, sin_par = [], 0
         for be in benefs:
@@ -432,15 +591,16 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
                 continue
             c = canon_par(raw, syn)
             cnt[c] += 1
-            if c not in allowed and c not in no_perm:
+            if not admitir_no_conf and c not in allowed and c not in no_perm:
                 no_perm.append(c)
-        if sin_par:
+        if sin_par and not admitir_no_conf:
             fail(P_PARENTESCOS, "Beneficiario sin parentesco", f"{sin_par} beneficiario(s) sin parentesco.")
         if no_perm:
-            fail(P_PARENTESCOS, "Parentesco no permitido en el producto", f"No configurados en la biblia para '{plan_name}': {', '.join(no_perm[:5])}.")
-        exced = [f"{k}: {v} (máx {allowed[k]['cantidad']})" for k, v in cnt.items() if k in allowed and allowed[k]["cantidad"] and v > allowed[k]["cantidad"]]
-        if exced:
-            fail(P_PARENTESCOS, "Excede cantidad permitida por parentesco", "; ".join(exced[:4]))
+            fail(P_PARENTESCOS, "Parentesco no permitido en el producto", f"No configurados en '{plan_name}': {', '.join(no_perm[:5])}.")
+        if val_cant:
+            exced = [f"{k}: {v} (máx {allowed[k]['cantidad']})" for k, v in cnt.items() if k in allowed and allowed[k]["cantidad"] and v > allowed[k]["cantidad"]]
+            if exced:
+                fail(P_PARENTESCOS, "Excede cantidad permitida por parentesco", "; ".join(exced[:4]))
         fuera_par = []
         for be, a in zip(benefs, ages):
             c = canon_par(be.get("parentesco"), syn)
@@ -450,17 +610,16 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
         if fuera_par:
             fail(P_PARENTESCOS, "Edad no permitida para el parentesco", "; ".join(fuera_par[:4]))
 
-    # ---------------- ESPECIES / MASCOTAS (biblia + SFUN)
+    # ---------------- ESPECIES / MASCOTAS (Plan SFUN / biblia)
     masc_esperado = 0.0
     if mascotas:
-        esp_rows = (b or {}).get("especies") or []
         esp_map = {norm(e["especie"]): e for e in esp_rows}
-        if b is not None and not esp_rows:
-            fail(P_ESPECIES, "Producto no admite mascotas", f"'{plan_name}' no tiene especies configuradas en la biblia y el contrato trae {len(mascotas)} mascota(s).")
-        elif b is not None:
+        if not esp_rows:
+            fail(P_ESPECIES, "Producto no admite mascotas", f"'{plan_name}' no tiene especies configuradas y el contrato trae {len(mascotas)} mascota(s).")
+        else:
             bad = sorted({norm(m.get("especie")) or "SIN ESPECIE" for m in mascotas if norm(m.get("especie")) not in esp_map})
-            if bad:
-                fail(P_ESPECIES, "Especie no permitida en el producto", f"Especie(s) {', '.join(bad)} no permitidas (biblia: {', '.join(esp_map)}).")
+            if bad and (b is not None or int(sp.get("solo_especies_de_la_lista") or 0)):
+                fail(P_ESPECIES, "Especie no permitida en el producto", f"Especie(s) {', '.join(bad)} no permitidas (permitidas: {', '.join(esp_map)}).")
             masc_esperado = sum(esp_map.get(norm(m.get("especie")), {"valor": 0})["valor"] for m in mascotas)
         emx = i2(sp.get("edad_mascotas"), 0)
         if emx:
@@ -474,22 +633,19 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
                     viejas.append(f"{m.get('nombre_mascota') or 'Mascota'} ({e:g} {m.get('custom_unidad_de_edad') or 'años'})")
             if viejas:
                 fail(P_ESPECIES, "Edad de mascota fuera de rango", f"Máximo {emx} años: {', '.join(viejas[:3])}.")
-        cm = i2(sp.get("cantidad_mascotas"), 0)
-        es_masc = "MASCOTA" in norm(plan_name) or "MASCOTA" in norm(sp.get("tipo_contrato"))
-        if es_masc and i2(sp.get("afiliados_max"), 0) and len(mascotas) > i2(sp.get("afiliados_max"), 0) and not int(sp.get("enables_exeed_benef_limit") or 0):
+        if es_masc_plan and i2(sp.get("afiliados_max"), 0) and len(mascotas) > i2(sp.get("afiliados_max"), 0) and not int(sp.get("enables_exeed_benef_limit") or 0):
             fail(P_ESPECIES, "Excede cantidad máxima de mascotas", f"{len(mascotas)} mascotas; máximo {sp.get('afiliados_max')}.")
-    elif "MASCOTA" in norm(plan_name):
+    elif es_masc_plan:
         fail(P_ESPECIES, "Producto de mascotas sin mascotas", f"'{plan_name}' es de mascotas y no tiene mascotas registradas.")
 
-    # ---------------- SERVICIOS ADICIONALES (biblia)
+    # ---------------- SERVICIOS ADICIONALES (Plan SFUN / biblia)
     comp_esperado = 0.0
-    if b is not None and b["servicios"]:
-        bmap = {serv_key(x["servicio"]): x for x in b["servicios"]}
+    if serv_rows:
+        bmap = {serv_key(x["servicio"]): x for x in serv_rows}
         keys = [serv_key(x.get("servicio")) for x in servs]
-        # obligatorios (Agregar automático = Sí)
-        if venta_nueva and nb:
+        if venta_nueva and nb and not es_masc_plan:
             falt = []
-            for x in b["servicios"]:
+            for x in serv_rows:
                 if not x["auto"]:
                     continue
                 k = serv_key(x["servicio"])
@@ -508,44 +664,55 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
                 continue
             bv = bmap[k]["valor"]
             if venta_nueva and abs(f2(x.get("valor")) - bv) >= 1:
-                val_dif.append(f"{x.get('servicio')} ${f2(x.get('valor')):,.0f} (biblia ${bv:,.0f})")
+                val_dif.append(f"{x.get('servicio')} ${f2(x.get('valor')):,.0f} (plan ${bv:,.0f})")
             comp_esperado += bv * (nb if int(x.get("grupo_familiar") or 0) else 1)
         for (k, gf), c in seen.items():
             if c > 1 and gf == 1:
                 dup.append(next((x.get("servicio") for x in servs if serv_key(x.get("servicio")) == k), k))
         if no_perm:
-            fail(P_SERVICIOS, "Servicio no permitido en el producto", f"No existen en la biblia de '{plan_name}': {', '.join(no_perm[:5])}.")
+            fail(P_SERVICIOS, "Servicio no permitido en el producto", f"No existen en '{plan_name}': {', '.join(no_perm[:5])}.")
         if dup:
             fail(P_SERVICIOS, "Servicio duplicado", f"Repetidos: {', '.join(dup[:4])}.")
         if val_dif:
-            fail(P_SERVICIOS, "Valor de servicio distinto a la biblia", "; ".join(val_dif[:4]))
-    elif b is not None and servs and not b["servicios"]:
-        fail(P_SERVICIOS, "Producto no admite servicios adicionales", f"'{plan_name}' no tiene servicios adicionales en la biblia y el contrato trae {len(servs)}.")
+            fail(P_SERVICIOS, "Valor de servicio distinto al producto", "; ".join(val_dif[:4]))
+    elif servs and not serv_rows:
+        fail(P_SERVICIOS, "Producto no admite servicios adicionales", f"'{plan_name}' no tiene servicios adicionales configurados y el contrato trae {len(servs)}.")
 
-    # ---------------- LIQUIDACIÓN (solo venta nueva, productos de la biblia)
-    if venta_nueva and b is not None:
+    # ---------------- LIQUIDACIÓN (solo venta nueva)
+    if venta_nueva:
         v_exc = f2(ci.get("valor_adicional_afiliados"))
         v_comp = f2(ci.get("valor_complementarios"))
         v_masc = f2(ci.get("valor_mascotas"))
+        v_tot = f2(ci.get("valor_total"))
         calc = {"exc_esp": exc_esperado, "exc_sfun": v_exc, "comp_esp": comp_esperado, "comp_sfun": v_comp,
                 "masc_esp": masc_esperado, "masc_sfun": v_masc}
         dif_total = 0.0
-        if exc_rows and nb and abs(v_exc - exc_esperado) >= TOL:
+        if exc_rows and nb and not es_masc_plan and abs(v_exc - exc_esperado) >= TOL:
             d = v_exc - exc_esperado
             dif_total += d
             fail(P_LIQUIDACION, "Excedentes mal liquidados" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
-                 f"SFUN ${v_exc:,.0f} vs biblia ${exc_esperado:,.0f} (diferencia ${d:,.0f}).")
-        if b["servicios"] and servs and abs(v_comp - comp_esperado) >= TOL:
+                 f"SFUN ${v_exc:,.0f} vs plan ${exc_esperado:,.0f} (diferencia ${d:,.0f}).")
+        if serv_rows and servs and not es_masc_plan and abs(v_comp - comp_esperado) >= TOL:
             d = v_comp - comp_esperado
             dif_total += d
             fail(P_LIQUIDACION, "Servicios mal liquidados" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
-                 f"SFUN ${v_comp:,.0f} vs biblia ${comp_esperado:,.0f} (diferencia ${d:,.0f}).")
-        if mascotas and b["especies"] and abs(v_masc - masc_esperado) >= TOL:
+                 f"SFUN ${v_comp:,.0f} vs plan ${comp_esperado:,.0f} (diferencia ${d:,.0f}).")
+        if mascotas and esp_rows and not es_masc_plan and abs(v_masc - masc_esperado) >= TOL:
             d = v_masc - masc_esperado
             dif_total += d
             fail(P_LIQUIDACION, "Mascotas mal liquidadas" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
-                 f"SFUN ${v_masc:,.0f} vs biblia ${masc_esperado:,.0f} (diferencia ${d:,.0f}).")
-        if f2(ci.get("valor_total")) <= 0:
+                 f"SFUN ${v_masc:,.0f} vs plan ${masc_esperado:,.0f} (diferencia ${d:,.0f}).")
+        # Valor mensual base para planes con tarifa fija (ej. Mascotas, Vive+)
+        vm_base = f2(sp.get("valor_mensual"))
+        if vm_base > 0 and v_tot > 0:
+            desc_max = max(f2(sp.get("porcentaje")), f2(sp.get("percent_discount_pet")))
+            min_ok = vm_base * (1.0 - desc_max / 100.0) - TOL
+            if v_tot < min_ok:
+                d = v_tot - vm_base
+                dif_total += d
+                fail(P_LIQUIDACION, "Valor inferior a la tarifa base del producto",
+                     f"Total ${v_tot:,.0f} menor que tarifa base ${vm_base:,.0f} (desc. máx {desc_max:g}%).")
+        if v_tot <= 0:
             fail(P_LIQUIDACION, "Valor total en $0", "El contrato tiene valor total $0.")
         calc["dif"] = dif_total
 
@@ -564,8 +731,12 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     if amin and not es_masc_plan and nb < amin:
         fail(P_SFUN, "Beneficiarios por debajo del mínimo", f"Tiene {nb}; mínimo {amin}.")
     atot = i2(sp.get("afiliados_totales"), 0)
+    amax = i2(sp.get("afiliados_max"), 0)
+    perm_exc = int(sp.get("enables_exeed_benef_limit") or 0)
     if atot and not es_masc_plan and nb > atot:
         fail(P_SFUN, "Excede afiliados totales", f"Tiene {nb}; máximo {atot}.")
+    elif amax and not perm_exc and not es_masc_plan and nb > amax:
+        fail(P_SFUN, "Excede afiliados máximos incluidos", f"Tiene {nb}; máximo sin excedentes {amax}.")
     munis = {(m.get("municipio") or "").strip() for m in (sp.get("municipios_en_plan") or []) if m.get("municipio")}
     if munis:
         mc, mv = (ci.get("municipio") or "").strip(), (ci.get("custom_ciudad_de_venta") or "").strip()
@@ -738,25 +909,12 @@ def main():
         print(f"        [{p}] {m}: {v:,}", flush=True)
 
     print("[6/6] Generando docs/data.js...", flush=True)
-    biblia_out = {k: v for k, v in sorted(bib.items())}
-    sfun_params = {}
-    for k in sorted(set(bib) | {r["prod"] for r in records}):
-        sp = plans.get(k)
-        if not sp:
-            continue
-        sfun_params[k] = {
-            "company": sp.get("company"), "deshabilitado": int(sp.get("deshabilitado") or 0),
-            "tipo_contrato": sp.get("tipo_contrato"), "edad_min": sp.get("edad_min"), "edad_max": sp.get("edad_max"),
-            "afiliados_min": sp.get("afiliados_min"), "afiliados_totales": sp.get("afiliados_totales"),
-            "edad_mascotas": sp.get("edad_mascotas"), "requiere_seguro_vida": sp.get("requiere_seguro_vida"),
-            "canales": [{"canal": c.get("canal"), "ci": int(c.get("tiene_ci") or 0)} for c in (sp.get("canales_plan") or [])],
-            "municipios": len(sp.get("municipios_en_plan") or []),
-        }
+    planes_catalogo = export_plan_catalog(plans, bib)
     payload = {
         "generado": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "fase": "Pendiente de validación", "politicas": POLITICAS, "sfun_url": BASE_URL,
         "firmas": [FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA, FIRMA_POR_VERIFICAR, FIRMA_FISICA_SIN_SOPORTE, SIN_FIRMA],
-        "records": records, "biblia": biblia_out, "sfun": sfun_params,
+        "records": records, "planes": planes_catalogo,
         "diferencias": diferencias_config(bib, syn, plans),
     }
     js = "window.DATA = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n"

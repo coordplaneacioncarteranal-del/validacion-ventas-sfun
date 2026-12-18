@@ -68,7 +68,7 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
   <button data-t="dim">Regional · Producto · Vendedor</button>
   <button data-t="firma">Firma del cliente</button>
   <button data-t="detalle">Detalle de contratos</button>
-  <button data-t="biblia">Biblia de productos</button>
+  <button data-t="biblia">Parámetros productos (SFUN)</button>
   <button data-t="dif">Biblia vs SFUN</button>
 </nav>
 <main>
@@ -116,8 +116,12 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
   </section>
 
   <section id="t-biblia" class="hide">
-    <div class="note">Parámetros por producto tomados de la biblia (excedentes, parentescos, especies, servicios adicionales) y del Plan en SFUN (edades, afiliados, canales con cuota inicial).</div>
-    <div class="filters" style="grid-template-columns:300px"><div><label>Producto</label><select id="bibProd"></select></div></div>
+    <div class="note">Todos los productos y parámetros extraídos directamente de <b>SFUN (/app/plan)</b> y aplicados en la decisión final de CUMPLE / NO CUMPLE.</div>
+    <div class="filters" style="grid-template-columns:220px 160px 320px">
+      <div><label>Compañía</label><select id="bibEmp"></select></div>
+      <div><label>Estado</label><select id="bibEst"><option value="">Todos</option><option value="0">Activos</option><option value="1">Inactivos</option></select></div>
+      <div><label>Producto</label><select id="bibProd"></select></div>
+    </div>
     <div id="bibBody"></div>
   </section>
 
@@ -298,7 +302,7 @@ function renderDet(){
       <td style="min-width:320px">${r.ok?'<span style="color:var(--ok)">Cumple</span>':r.mot.map(m=>`<div class="mot"><span class="badge b-pol">${esc(m.p)}</span> <b>${esc(m.m)}</b><br><span>${esc(m.d)}</span></div>`).join('')}</td>
       <td>${firmaBadge(r.firma)}</td>
       <td class="adj">${r.adj.length?r.adj.map(a=>`<a href="${esc(a.u)}" target="_blank" rel="noopener" title="${esc(a.n)}">📎 ${esc(a.t)}</a>`).join(''):'<span style="color:var(--mut)">Sin adjuntos</span>'}</td>
-      <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td>${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
+      <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td title="${esc((D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'')}">${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
       ${hasPers?`<td>${esc(r.tit)}</td><td>${esc(r.ced)}</td>`:''}
       <td class="num">${money(r.valor)}</td><td class="num">${r.nb}</td></tr>`).join('');
 }
@@ -314,30 +318,47 @@ document.getElementById('exp').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'validacion_ventas_pendientes.csv'; a.click();
 };
 
-// ---------------- biblia
+// ---------------- parametros productos (todos los planes de SFUN)
 function renderBiblia(){
+  const PL = D.planes || {};
+  const allNames = Object.keys(PL).sort((a,b)=>a.localeCompare(b,'es'));
+  const selEmp = document.getElementById('bibEmp');
+  const selEst = document.getElementById('bibEst');
   const sel = document.getElementById('bibProd');
-  const prods = Object.keys(D.biblia);
-  sel.innerHTML = prods.map(p=>`<option>${esc(p)}</option>`).join('');
+  const emps = [...new Set(allNames.map(n=>PL[n].company).filter(Boolean))].sort();
+  selEmp.innerHTML = '<option value="">Todas</option>' + emps.map(e=>`<option>${esc(e)}</option>`).join('');
+  const fillProds = () => {
+    const fe = selEmp.value, fs = selEst.value;
+    const list = allNames.filter(n => (!fe || PL[n].company===fe) && (fs==='' || String(PL[n].deshabilitado)===fs));
+    sel.innerHTML = list.map(p=>`<option value="${esc(p)}">${esc(p)}${PL[p].deshabilitado?' (Inactivo)':''}</option>`).join('');
+    show();
+  };
   const show = () => {
-    const p = sel.value, b = D.biblia[p], s = D.sfun[p] || {};
+    const nm = sel.value, p = PL[nm];
+    if (!p){ document.getElementById('bibBody').innerHTML = '<div class="card">Sin productos con ese filtro.</div>'; return; }
     const tbl = (h, rows) => `<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.length?rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${h.length}" style="color:var(--mut)">Sin filas</td></tr>`}</table>`;
     document.getElementById('bibBody').innerHTML = `
       <div class="grid">
-        <div class="card"><h3>Producto</h3>${tbl(['Parámetro','Valor'],[
-          ['Tipo de plan', b.tipo_plan],['Tipo de contrato (biblia)', b.tipo_contrato],['Compañía (SFUN)', s.company||'—'],['Estado en SFUN', s.deshabilitado?'Deshabilitado':'Activo'],
-          ['Edad titular (SFUN)', `${s.edad_min??'—'} a ${s.edad_max??'—'} años`],['Afiliados mínimos / totales (SFUN)', `${s.afiliados_min??'—'} / ${s.afiliados_totales??'—'}`],
-          ['Edad máxima mascota (SFUN)', s.edad_mascotas??'—'],['Exige seguro de vida (SFUN)', s.requiere_seguro_vida?'Sí':'No'],['Municipios restringidos (SFUN)', s.municipios||'Todos'],
-          ['Canales (SFUN)', (s.canales||[]).map(c=>c.canal+(c.ci?' (exige cuota inicial)':'')).join(', ')||'—']])}</div>
-        <div class="card"><h3>Excedentes por edad</h3>${tbl(['Condición','Edad / rango','Valor excedente'], b.excedentes.map(e=>[e.op,e.rango,money(e.valor)]))}
-          <h3 style="margin-top:14px">Especies</h3>${tbl(['Especie','Valor'], b.especies.map(e=>[e.especie,money(e.valor)]))}</div>
+        <div class="card"><h3>${esc(p.name)} &nbsp; <a href="${esc(p.url)}" target="_blank" rel="noopener" style="font-size:12px">Abrir en SFUN ↗</a></h3>${tbl(['Parámetro','Valor'],[
+          ['Compañía', p.company||'—'],['Estado en SFUN', p.deshabilitado?'Deshabilitado':'Activo'],['En biblia Jardines', p.en_biblia?'Sí':'No'],
+          ['Tipo de plan', p.tipo_plan||'—'],['Tipo de contrato', p.tipo_contrato||'—'],['Modalidad', p.modalidad||'—'],
+          ['Valor mensual base', p.valor_mensual?money(p.valor_mensual):'— (por excedentes/serv.)'],['Cuota inscripción', p.cuota_inscripcion?money(p.cuota_inscripcion):'—'],
+          ['% Descuento máx.', p.porcentaje?p.porcentaje+'%':'—'],['Afiliados mín / máx incl. / totales', `${p.afiliados_min} / ${p.afiliados_max} / ${p.afiliados_totales} (${p.permite_exceder?'permite exceder':'no excede'})`],
+          ['Edad titular (mín - máx)', `${p.edad_min} a ${p.edad_max} años`],['Aplica parentesco / no conf. / cant.', `${p.aplicar_parentesco?'Sí':'No'} / ${p.admitir_par_no_conf?'Sí':'No'} / ${p.validar_cant_par?'Sí':'No'}`],
+          ['Mascotas incl. / edad máx / peso máx', `${p.mascotas_incluidas?'Sí':'No'} / ${p.edad_mascotas} años / ${p.peso_max_mascota||'—'} kg`],
+          ['Exige seguro de vida', p.requiere_seguro_vida?'Sí':'No'],['Municipios restringidos', p.municipios||'Todos'],
+          ['Canales', p.canales.map(c=>c.canal+(c.ci?' (exige CI)':'')).join(', ')||'—']])}</div>
+        <div class="card"><h3>Excedentes por edad</h3>${tbl(['Condición','Edad / rango','Valor excedente'], p.excedentes.map(e=>[e.op,e.rango,money(e.valor)]))}
+          <h3 style="margin-top:14px">Restricciones especiales de edad</h3>${tbl(['Cantidad','Operador','Edad / rango'], p.restricciones.map(x=>[x.cantidad,x.op,x.edad]))}
+          <h3 style="margin-top:14px">Especies permitidas</h3>${tbl(['Especie','Valor'], p.especies.map(e=>[e.especie,money(e.valor)]))}
+          <h3 style="margin-top:14px">Carencias</h3>${tbl(['Edad ini','Edad fin','Días'], p.carencias.map(c=>[c.edad_ini,c.edad_fin,c.dias]))}</div>
       </div>
       <div class="grid">
-        <div class="card"><h3>Servicios adicionales</h3><div class="tw" style="max-height:420px">${tbl(['Servicio','Valor','Básico','Automático (obligatorio)'], b.servicios.map(x=>[x.servicio,money(x.valor),x.basico?'Sí':'No',x.auto?'Sí':'No']))}</div></div>
-        <div class="card"><h3>Parentescos permitidos</h3><div class="tw" style="max-height:420px">${tbl(['Parentesco','Cantidad','Edad mín.','Edad máx.'], b.parentescos.map(x=>[x.parentesco,x.cantidad,x.edad_min||'—',x.edad_max||'—']))}</div></div>
+        <div class="card"><h3>Servicios adicionales (${p.servicios.length})</h3><div class="tw" style="max-height:420px">${tbl(['Servicio','Valor','Básico','Automático (obligatorio)'], p.servicios.map(x=>[x.servicio,money(x.valor),x.basico?'Sí':'No',x.auto?'Sí':'No']))}</div></div>
+        <div class="card"><h3>Parentescos (${p.parentescos.length})</h3><div class="tw" style="max-height:420px">${tbl(['Parentesco','Cantidad','Edad mín.','Edad máx.'], p.parentescos.map(x=>[x.parentesco,x.cantidad,x.edad_min||'—',x.edad_max||'—']))}</div></div>
       </div>`;
   };
-  sel.onchange = show; show();
+  selEmp.onchange = fillProds; selEst.onchange = fillProds; sel.onchange = show; fillProds();
 }
 function renderDif(){
   const d = D.diferencias;

@@ -45,6 +45,7 @@ def build_excel(payload=None, out_path=OUT_XLSX):
         payload = json.loads(txt[len("window.DATA = "):].rstrip().rstrip(";"))
 
     R = sorted(payload["records"], key=lambda r: (r.get("f") or "", r.get("id") or ""), reverse=True)
+    planes = payload.get("planes") or {}
     wb = openpyxl.Workbook()
 
     # ---------------- 1. RESUMEN
@@ -128,7 +129,7 @@ def build_excel(payload=None, out_path=OUT_XLSX):
     DET_HEADERS = [
         "Contrato", "Estado", "Políticas de rechazo", "Motivos", "Detalle (por qué no cumple)",
         "Firma del cliente", "Adjuntos (links)", "Fecha", "Días", "Antigüedad",
-        "Compañía", "Regional", "Sede", "Producto", "Vendedor", "Tipo de venta", "Canal",
+        "Compañía", "Regional", "Sede", "Producto", "Parámetros del producto (SFUN)", "Vendedor", "Tipo de venta", "Canal",
         "Valor total", "Diferencia liquidación", "Beneficiarios", "Mascotas", "Servicios", "Link SFUN",
     ]
 
@@ -141,12 +142,13 @@ def build_excel(payload=None, out_path=OUT_XLSX):
             mots = "Cumple" if is_ok else " | ".join(m["m"] for m in r["mot"])
             dets = "" if is_ok else " | ".join(m["d"] for m in r["mot"])
             adj_str = " | ".join(f"{a['t']}: {a['u']}" for a in (r.get("adj") or []))
+            p_res = (planes.get(r["prod"]) or {}).get("resumen") or "—"
             wsd.append([
                 r["id"],
                 "CUMPLE" if is_ok else "NO CUMPLE",
                 pols, mots, dets,
                 r["firma"], adj_str, r["f"], r["dias"], r["tramo"],
-                r["emp"], r["reg"], r["sede"], r["prod"], r["vend"], r["tipo"], r["canal"],
+                r["emp"], r["reg"], r["sede"], r["prod"], p_res, r["vend"], r["tipo"], r["canal"],
                 r["valor"], r["dif"], r["nb"], r["nm"], r["ns"], r["url"],
             ])
             rr = wsd.max_row
@@ -166,13 +168,13 @@ def build_excel(payload=None, out_path=OUT_XLSX):
             else:
                 c_f.fill = WARN_FILL
                 c_f.font = WARN_FONT
-            wsd.cell(rr, 18).number_format = "$#,##0"
             wsd.cell(rr, 19).number_format = "$#,##0"
+            wsd.cell(rr, 20).number_format = "$#,##0"
         style_header(wsd)
         widths = {
             "A": 15, "B": 13, "C": 28, "D": 40, "E": 55, "F": 30, "G": 45,
-            "H": 12, "I": 8, "J": 14, "K": 24, "L": 20, "M": 18, "N": 26,
-            "O": 28, "P": 16, "Q": 16, "R": 14, "S": 18, "T": 13, "U": 11, "V": 11, "W": 42,
+            "H": 12, "I": 8, "J": 14, "K": 24, "L": 20, "M": 18, "N": 26, "O": 52,
+            "P": 28, "Q": 16, "R": 16, "S": 14, "T": 18, "U": 13, "V": 11, "W": 11, "X": 42,
         }
         for k, v in widths.items():
             wsd.column_dimensions[k].width = v
@@ -215,6 +217,102 @@ def build_excel(payload=None, out_path=OUT_XLSX):
     write_dim_sheet("Por Regional", "reg", "Regional")
     write_dim_sheet("Por Producto", "prod", "Producto")
     write_dim_sheet("Por Vendedor", "vend", "Vendedor")
+
+    # ---------------- Hojas anexas: TODOS los parametros de /app/plan (41 productos)
+    if planes:
+        prod_stats = defaultdict(lambda: [0, 0])  # [tot, ok]
+        for r in R:
+            prod_stats[r["prod"]][0] += 1
+            if r["ok"]:
+                prod_stats[r["prod"]][1] += 1
+
+        wsp = wb.create_sheet("Param_Planes")
+        wsp.append([
+            "Producto (SFUN)", "Compañía", "Estado", "En Biblia JR", "Tipo de plan", "Tipo de contrato", "Modalidad",
+            "Valor mensual base", "Cuota inscripción", "% Desc. máx", "Meses máx",
+            "Afil. mín", "Afil. máx incl.", "Afil. totales", "Permite exceder", "Benef. repatriación",
+            "Edad mín", "Edad máx", "Aplica parentesco", "Admite par. no conf.", "Valida cant. par.", "# Parentescos",
+            "Mascotas incl.", "Edad máx masc. (años)", "Edad mín masc. (meses)", "Peso máx masc.", "Cant. masc. incl.", "% Desc. masc.", "Solo especies lista",
+            "Incl. complementarios", "Req. seguro vida", "# Municipios", "# Canales", "# Excedentes", "# Restricciones", "# Servicios",
+            "Pendientes", "Cumplen", "No cumplen", "% No cumple", "Resumen parámetros",
+        ])
+        for nm, p in sorted(planes.items()):
+            tot_p, ok_p = prod_stats.get(nm, [0, 0])
+            no_p = tot_p - ok_p
+            wsp.append([
+                nm, p["company"], "Inactivo" if p["deshabilitado"] else "Activo", "Sí" if p.get("en_biblia") else "No",
+                p["tipo_plan"], p["tipo_contrato"], p["modalidad"],
+                p["valor_mensual"], p["cuota_inscripcion"], p["porcentaje"], p["meses_maximo"],
+                p["afiliados_min"], p["afiliados_max"], p["afiliados_totales"],
+                "Sí" if p["permite_exceder"] else "No", p["benef_with_repatria"],
+                p["edad_min"], p["edad_max"],
+                "Sí" if p["aplicar_parentesco"] else "No", "Sí" if p["admitir_par_no_conf"] else "No",
+                "Sí" if p["validar_cant_par"] else "No", len(p["parentescos"]),
+                "Sí" if p["mascotas_incluidas"] else "No", p["edad_mascotas"], p["edad_min_mascota_meses"],
+                p["peso_max_mascota"], p["cantidad_mascotas"], p["percent_discount_pet"],
+                "Sí" if p["solo_especies_lista"] else "No",
+                "Sí" if p["complementarios"] else "No", "Sí" if p["requiere_seguro_vida"] else "No",
+                p["municipios"], len(p["canales"]), len(p["excedentes"]), len(p["restricciones"]), len(p["servicios"]),
+                tot_p, ok_p, no_p, (no_p / tot_p) if tot_p else 0, p["resumen"],
+            ])
+            rr = wsp.max_row
+            if p.get("url"):
+                c1 = wsp.cell(rr, 1)
+                c1.hyperlink = p["url"]
+                c1.font = LINK_FONT
+            c_est = wsp.cell(rr, 3)
+            c_est.fill = BAD_FILL if p["deshabilitado"] else OK_FILL
+            c_est.font = BAD_FONT if p["deshabilitado"] else OK_FONT
+            wsp.cell(rr, 8).number_format = "$#,##0"
+            wsp.cell(rr, 9).number_format = "$#,##0"
+            wsp.cell(rr, 40).number_format = "0.0%"
+        style_header(wsp)
+        auto_width(wsp, 40)
+
+        wse = wb.create_sheet("Param_Excedentes")
+        wse.append(["Producto", "Compañía", "Estado", "Condición edad", "Edad / rango", "Valor excedente"])
+        for nm, p in sorted(planes.items()):
+            for e in p["excedentes"]:
+                wse.append([nm, p["company"], "Inactivo" if p["deshabilitado"] else "Activo", e["op"], e["rango"], e["valor"]])
+                wse.cell(wse.max_row, 6).number_format = "$#,##0"
+        style_header(wse)
+        auto_width(wse, 35)
+
+        wsc = wb.create_sheet("Param_Canales")
+        wsc.append(["Producto", "Compañía", "Estado", "Canal", "Exige cuota inicial"])
+        for nm, p in sorted(planes.items()):
+            for c in p["canales"]:
+                wsc.append([nm, p["company"], "Inactivo" if p["deshabilitado"] else "Activo", c["canal"], "Sí" if c["ci"] else "No"])
+        style_header(wsc)
+        auto_width(wsc, 35)
+
+        wsr = wb.create_sheet("Param_Restricciones")
+        wsr.append(["Producto", "Compañía", "Tipo", "Cantidad / Especie", "Operador", "Edad / Valor"])
+        for nm, p in sorted(planes.items()):
+            for x in p["restricciones"]:
+                wsr.append([nm, p["company"], "Restricción edad", x["cantidad"], x["op"], x["edad"]])
+            for x in p["especies"]:
+                wsr.append([nm, p["company"], "Especie mascota", x["especie"], "Valor", x["valor"]])
+                wsr.cell(wsr.max_row, 6).number_format = "$#,##0"
+        style_header(wsr)
+        auto_width(wsr, 35)
+
+        wss = wb.create_sheet("Param_Servicios")
+        wss.append(["Producto", "Compañía", "Servicio adicional", "Valor", "Básico", "Automático (obligatorio)"])
+        for nm, p in sorted(planes.items()):
+            for x in p["servicios"]:
+                wss.append([nm, p["company"], x["servicio"], x["valor"], "Sí" if x["basico"] else "No", "Sí" if x["auto"] else "No"])
+                wss.cell(wss.max_row, 4).number_format = "$#,##0"
+        style_header(wss)
+        auto_width(wss, 40)
+
+        wspar = wb.create_sheet("Param_Parentescos")
+        wspar.append(["Producto", "Compañía", "Parentesco", "Cantidad permitida", "Edad mínima", "Edad máxima"])
+        for nm, p in sorted(planes.items()):
+            for x in p["parentescos"]:
+                wspar.append([nm, p["company"], x["parentesco"], x["cantidad"], x["edad_min"], x["edad_max"]])
+        style_header(wspar)
+        auto_width(wspar, 35)
 
     wb.save(out_path)
     print(f"OK | {out_path} ({os.path.getsize(out_path)/1024:.1f} KB)")
