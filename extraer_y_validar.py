@@ -535,12 +535,18 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     exc_esperado = 0.0
     if exc_rows and nb and not es_masc_plan:
         fuera = []
+        top_exc_val = max((r["valor"] for r in exc_rows), default=0.0)
+        low_exc_val = min((r["valor"] for r in exc_rows), default=0.0)
+        all_nums = [int(x) for r in exc_rows for x in re.findall(r"\d+", r["rango"])]
+        min_exc_age = min(all_nums) if all_nums else 0
         for be, a in zip(benefs, ages):
             if a is None:
                 continue
             row = next((r for r in exc_rows if range_match(a, r["op"], r["rango"])), None)
             if row is None:
                 fuera.append(f"{be.get('parentesco') or 'Benef.'} {a} años")
+                # Sumar la tarifa del tramo extremo (ej. $6.000 para >85) para no duplicar un falso error de liquidación
+                exc_esperado += low_exc_val if a < min_exc_age else top_exc_val
             else:
                 exc_esperado += row["valor"]
         if fuera:
