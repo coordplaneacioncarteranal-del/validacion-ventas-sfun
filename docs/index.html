@@ -138,8 +138,8 @@ const fmt = n => (n||0).toLocaleString('es-CO');
 const money = n => '$' + Math.round(n||0).toLocaleString('es-CO');
 const pct = (a,b) => b ? (a/b*100).toFixed(1)+'%' : '0%';
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIRMA_OK = new Set(['Firma digital OTP','Firma digital (trazo)','Firma física con soporte']);
-const FIRMA_COLORS = {'Firma digital OTP':'#16a34a','Firma digital (trazo)':'#22c55e','Firma física con soporte':'#0ea5e9','Adjunto por verificar (posible firma física)':'#a855f7','Marcado físico SIN soporte':'#f59e0b','SIN firma del cliente':'#dc2626'};
+const FIRMA_OK = new Set(['Firma digital OTP','Firma digital (trazo)','Firma física con soporte','Firma física verificada']);
+const FIRMA_COLORS = {'Firma digital OTP':'#16a34a','Firma digital (trazo)':'#22c55e','Firma física con soporte':'#0ea5e9','Firma física verificada':'#0284c7','Adjunto por verificar (posible firma física)':'#a855f7','Marcado físico SIN soporte':'#f59e0b','Adjunto SIN firma del cliente':'#ea580c','Adjunto no es contrato':'#b91c1c','SIN firma del cliente':'#dc2626'};
 document.getElementById('gen').textContent = 'Actualizado: ' + D.generado + ' · ' + fmt(R.length) + ' contratos';
 
 // ---------------- filtros
@@ -288,7 +288,7 @@ function renderFirma(){
 
 // ---------------- detalle
 const hasPers = R.length && R[0].tit !== undefined;
-function firmaBadge(f){ return `<span class="badge ${FIRMA_OK.has(f)?'b-ok':(f.startsWith('SIN')?'b-bad':'b-warn')}">${esc(f)}</span>`; }
+function firmaBadge(f){ return `<span class="badge ${FIRMA_OK.has(f)?'b-ok':((f.startsWith('SIN')||f==='Adjunto SIN firma del cliente'||f==='Adjunto no es contrato')?'b-bad':'b-warn')}">${esc(f)}</span>`; }
 function renderDet(){
   const rows = curRows, n = rows.length, pages = Math.max(1, Math.ceil(n/PS));
   if (page >= pages) page = pages-1;
@@ -300,7 +300,7 @@ function renderDet(){
       <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.id)}</b></a></td>
       <td>${r.ok?'<span class="badge b-ok">CUMPLE</span>':'<span class="badge b-bad">NO CUMPLE</span>'}</td>
       <td style="min-width:320px">${r.ok?'<span style="color:var(--ok)">Cumple</span>':r.mot.map(m=>`<div class="mot"><span class="badge b-pol">${esc(m.p)}</span> <b>${esc(m.m)}</b><br><span>${esc(m.d)}</span></div>`).join('')}</td>
-      <td>${firmaBadge(r.firma)}</td>
+      <td title="${esc(r.firma_nota||'')}">${firmaBadge(r.firma)}</td>
       <td class="adj">${r.adj.length?r.adj.map(a=>`<a href="${esc(a.u)}" target="_blank" rel="noopener" title="${esc(a.n)}">📎 ${esc(a.t)}</a>`).join(''):'<span style="color:var(--mut)">Sin adjuntos</span>'}</td>
       <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td title="${esc((D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'')}">${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
       ${hasPers?`<td>${esc(r.tit)}</td><td>${esc(r.ced)}</td>`:''}

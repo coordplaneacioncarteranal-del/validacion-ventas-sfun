@@ -1,0 +1,378 @@
+{
+  "01CI-17131": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 714789 firmado por contratante y asesor."
+  },
+  "01CI-17393": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 714788 firmado por contratante y asesor."
+  },
+  "01CI-17652": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724828 firmado por contratante y asesor."
+  },
+  "01CI-17945": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 701929 firmado por contratante y asesor."
+  },
+  "01CI-17950": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 722943 firmado por contratante y asesor."
+  },
+  "01CI-18355": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 714336 firmado por contratante y asesor."
+  },
+  "01CI-19099": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 697258 firmado por contratante y asesor."
+  },
+  "01CI-19120": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 722143 firmado por contratante y asesor."
+  },
+  "01CI-20097": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726565 + póliza Colmena + autorización de datos firmados."
+  },
+  "01CI-20243": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 691798 firmado por contratante y asesor."
+  },
+  "01CI-21565": {
+    "estado": "Adjunto no es contrato",
+    "nota": "Solo adjunta certificado de Casa Funerales Santa Cruz (sin firma) y recibo de caja Nº 395361."
+  },
+  "01CI-21650": {
+    "estado": "Adjunto SIN firma del cliente",
+    "nota": "Contrato físico Nº 722494 firmado solo por el asesor; casilla 'Firma contratante' en blanco."
+  },
+  "01CI-21691": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726570 firmado por contratante y asesor."
+  },
+  "01CI-21977": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 698067 firmado por contratante y asesor."
+  },
+  "01CI-22310": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 714339 firmado por contratante y asesor."
+  },
+  "01CI-22604": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato empresarial Nº E-62125 firmado en casilla contratante."
+  },
+  "01CI-22644": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato empresarial Nº E-62116 + solicitud servicios adicionales firmados."
+  },
+  "01CI-22646": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726742 firmado por contratante y asesor."
+  },
+  "01CI-22691": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 698018 firmado por contratante y asesor."
+  },
+  "01CI-22737": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 697346 firmado por contratante y asesor."
+  },
+  "01CI-23165": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 698018 firmado por contratante y asesor."
+  },
+  "01CI-23406": {
+    "estado": "Firma física verificada",
+    "nota": "Contratos físicos Nº 726743 / 726744 firmados por contratante y asesor."
+  },
+  "01CI-23482": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724416 firmado por contratante y asesor."
+  },
+  "01CI-23491": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 701947 firmado por contratante y asesor."
+  },
+  "01CI-23650": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706449 firmado por contratante y asesor."
+  },
+  "01CI-23670": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 704919 firmado por contratante y asesor."
+  },
+  "01CI-23711": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 701948 firmado por contratante y asesor."
+  },
+  "01CI-23733": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 718077 firmado por contratante y asesor."
+  },
+  "01CI-23857": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 709479 firmado por contratante y asesor."
+  },
+  "01CI-23942": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 727727 firmado por contratante y asesor."
+  },
+  "01CI-23964": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 727726 firmado por contratante y asesor."
+  },
+  "01CI-23995": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706456 firmado por contratante y asesor."
+  },
+  "01CI-24017": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706442 firmado + recibo de caja Nº 395459."
+  },
+  "01CI-24038": {
+    "estado": "Firma física verificada",
+    "nota": "Contratos físicos Nº 718559 / 718560 firmados por contratante y asesor."
+  },
+  "01CI-24534": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 713738 + póliza Colmena + autorización de datos firmados."
+  },
+  "01CI-24555": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato empresarial Nº E-62143 + solicitud servicios adicionales firmados."
+  },
+  "01CI-24644": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726746 firmado por contratante y asesor."
+  },
+  "01CI-24665": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726747 firmado por contratante y asesor."
+  },
+  "01CI-24673": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706173 firmado por contratante y asesor."
+  },
+  "01CI-24711": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 718542 firmado por contratante y asesor."
+  },
+  "01CI-24741": {
+    "estado": "Adjunto no es contrato",
+    "nota": "Solo adjunta comprobante de transferencia Nequi ($7.000), no es contrato."
+  },
+  "01CI-24767": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 691731 firmado por contratante y asesor."
+  },
+  "01CI-24775": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724261 firmado por contratante y asesor."
+  },
+  "01CI-24782": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico aliado San Judas Tadeo Nº 1072 firmado por contratante y asesor."
+  },
+  "01CI-24790": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724265 firmado por contratante y asesor."
+  },
+  "01CI-24917": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 711847 firmado por contratante y asesor."
+  },
+  "01CI-24970": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 678630 firmado por contratante y asesor."
+  },
+  "01CI-25051": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726598 firmado por contratante y asesor."
+  },
+  "01CI-25055": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726551 firmado por contratante y asesor."
+  },
+  "01CI-25075": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706477 firmado por contratante y asesor."
+  },
+  "01CI-25086": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724259 firmado por contratante y asesor (imagen rotada)."
+  },
+  "01CI-25139": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico firmado por contratante y asesor (imagen rotada)."
+  },
+  "01CI-25157": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726748 firmado por contratante y asesor."
+  },
+  "01CI-25265": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 727994 firmado por contratante y asesor."
+  },
+  "01CI-25269": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 718891 firmado por contratante y asesor."
+  },
+  "01CI-25652": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 653288 + solicitud servicios adicionales firmados."
+  },
+  "01CI-25658": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 726749 firmado por contratante y asesor."
+  },
+  "01CI-25675": {
+    "estado": "Firma física verificada",
+    "nota": "Contratos físicos Nº 727545 / 727546 + solicitud servicios adicionales firmados."
+  },
+  "01CI-25696": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 731021 firmado por contratante y asesor."
+  },
+  "01CI-25710": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706475 firmado por contratante y asesor."
+  },
+  "01CI-25717": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706476 firmado por contratante y asesor."
+  },
+  "01CI-25749": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 731097 firmado por contratante y asesor."
+  },
+  "01CI-25752": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 691732 firmado por contratante y asesor."
+  },
+  "01CI-25756": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 725616 firmado por contratante y asesor."
+  },
+  "01CI-25810": {
+    "estado": "Firma física verificada",
+    "nota": "Contratos físicos Nº 719979 firmados por contratante y asesor."
+  },
+  "01CI-25851": {
+    "estado": "Adjunto no es contrato",
+    "nota": "Solo adjunta desprendible de pago de nómina, no es contrato."
+  },
+  "01CI-25869": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 713032 + solicitud servicios adicionales + reverso firmados + pago."
+  },
+  "01CI-25917": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 719978 firmado por contratante y asesor."
+  },
+  "01CI-25927": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 719979 firmado por contratante y asesor."
+  },
+  "01CI-25928": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 697563 firmado por contratante y asesor."
+  },
+  "01CI-25952": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 697596 firmado por contratante y asesor."
+  },
+  "01CI-25955": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 717057 firmado por contratante y asesor."
+  },
+  "01CI-26138": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 714337 firmado por contratante y asesor."
+  },
+  "01CI-26143": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 718680 firmado por contratante y asesor."
+  },
+  "01CI-26199": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 697927 firmado por contratante y asesor."
+  },
+  "01CI-26220": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Policía Nacional Nº P-3288 + reverso + solicitud firmados + desprendible."
+  },
+  "01CI-26221": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 730069 firmado por contratante y asesor (imagen rotada)."
+  },
+  "01CI-26280": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 729715 firmado por contratante y asesor."
+  },
+  "01CI-26378": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 707166 + solicitud servicios adicionales firmados."
+  },
+  "01CI-26399": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 697426 firmado por contratante y asesor."
+  },
+  "01CI-26453": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706173 firmado por contratante y asesor."
+  },
+  "01CI-26473": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 731238 firmado por contratante y asesor."
+  },
+  "01CI-26477": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724883 firmado por contratante y asesor."
+  },
+  "01CI-26584": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 731066 firmado por contratante y asesor."
+  },
+  "01CI-26633": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico aliado San Judas Tadeo Nº 1486 firmado por contratante y asesor."
+  },
+  "01CI-26636": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 724667 firmado por contratante y asesor."
+  },
+  "01CI-26687": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 687928 firmado por contratante y asesor."
+  },
+  "01CI-26742": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706457 firmado + recibo de caja Nº 395455."
+  },
+  "01CI-26748": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 731069 firmado por contratante y asesor."
+  },
+  "01CI-26756": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 706463 firmado + recibos de caja."
+  },
+  "01CI-26757": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 731070 firmado por contratante y asesor."
+  },
+  "01CI-26814": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Nº 709150 firmado por contratante y asesor."
+  },
+  "03CI-4039": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Medellín Nº 115346 + solicitud servicios adicionales firmados."
+  },
+  "03CI-4184": {
+    "estado": "Firma física verificada",
+    "nota": "Contrato físico Medellín Nº 115339 firmado por contratante y asesor."
+  }
+}

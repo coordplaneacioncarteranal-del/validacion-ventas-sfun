@@ -8,7 +8,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DATA_JS = os.path.join(BASE, "docs", "data.js")
 OUT_XLSX = os.path.join(BASE, "Validacion_Ventas_Pendientes.xlsx")
 
-FIRMA_OK = {"Firma digital OTP", "Firma digital (trazo)", "Firma física con soporte"}
+FIRMA_OK = {"Firma digital OTP", "Firma digital (trazo)", "Firma física con soporte", "Firma física verificada"}
 
 HDR_FILL = PatternFill("solid", fgColor="1E3A5F")
 HDR_FONT = Font(color="FFFFFF", bold=True, size=10)
@@ -170,7 +170,7 @@ def build_excel(payload=None, out_path=OUT_XLSX, pii_map=None):
             if r["firma"] in FIRMA_OK:
                 c_f.fill = OK_FILL
                 c_f.font = OK_FONT
-            elif r["firma"].startswith("SIN"):
+            elif r["firma"].startswith("SIN") or r["firma"] in ("Adjunto SIN firma del cliente", "Adjunto no es contrato"):
                 c_f.fill = BAD_FILL
                 c_f.font = BAD_FONT
             else:

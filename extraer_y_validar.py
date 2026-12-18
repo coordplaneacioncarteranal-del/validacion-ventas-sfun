@@ -42,10 +42,14 @@ POLITICAS = [P_FIRMA, P_PRODUCTO, P_EXCEDENTES, P_PARENTESCOS, P_ESPECIES, P_SER
 FIRMA_DIGITAL_OTP = "Firma digital OTP"
 FIRMA_DIGITAL_TRAZO = "Firma digital (trazo)"
 FIRMA_FISICA = "Firma física con soporte"
+FIRMA_FISICA_VERIFICADA = "Firma física verificada"
 FIRMA_FISICA_SIN_SOPORTE = "Marcado físico SIN soporte"
 FIRMA_POR_VERIFICAR = "Adjunto por verificar (posible firma física)"
+FIRMA_ADJ_SIN = "Adjunto SIN firma del cliente"
+FIRMA_ADJ_NO_CTO = "Adjunto no es contrato"
 SIN_FIRMA = "SIN firma del cliente"
-FIRMAS_OK = {FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA}
+FIRMAS_OK = {FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA, FIRMA_FISICA_VERIFICADA}
+FIRMAS_VERIF_PATH = os.path.join(SCRIPT_DIR, "firmas_verificadas.json")
 
 
 def full_url(u):
@@ -450,7 +454,7 @@ def export_plan_catalog(plans, bib):
 
 
 # ----------------------------------------------------------------- validación
-def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=None, dup_contratos=None):
+def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=None, dup_contratos=None, firma_nota=None):
     motivos = []
 
     def fail(pol, mot, det):
@@ -463,6 +467,10 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
         fail(P_FIRMA, "Marcado como firmado en físico sin soporte", "Está marcado 'Firmado en físico' pero no tiene el contrato firmado adjunto.")
     elif firma_estado == FIRMA_POR_VERIFICAR:
         fail(P_FIRMA, "Firma no verificada (adjunto sin clasificar)", "No tiene firma digital; tiene un adjunto (imagen/PDF) que puede ser el contrato físico firmado. Abrir el adjunto para confirmar.")
+    elif firma_estado == FIRMA_ADJ_SIN:
+        fail(P_FIRMA, "Adjunto SIN firma del cliente", firma_nota or "Se revisó el contrato físico adjunto y no tiene firma en la casilla del contratante.")
+    elif firma_estado == FIRMA_ADJ_NO_CTO:
+        fail(P_FIRMA, "Adjunto no es contrato", firma_nota or "El archivo adjunto no corresponde a un contrato firmado.")
 
     plan_name = (ci.get("plan") or "").strip()
     tipo_tx = ci.get("tipo_transaccion") or ""
@@ -934,12 +942,22 @@ def main():
         s = re.sub(r"\s*,\s*(?:,\s*)+", ", ", s)
         return re.sub(r"\s+", " ", s).strip(" ,")
 
+    firmas_verif = {}
+    if os.path.exists(FIRMAS_VERIF_PATH):
+        with open(FIRMAS_VERIF_PATH, encoding="utf-8") as fv:
+            firmas_verif = json.load(fv)
+        print(f"      Firmas físicas verificadas cargadas: {len(firmas_verif):,}", flush=True)
+
     print("[5/6] Validando contra la biblia y parámetros SFUN...", flush=True)
     records = []
     pii_map = {}
     for ci in cis:
         cid = ci["name"]
         firma, adj = clasificar_firma(ci, FILES.get(cid, []), cid in con_trazo)
+        firma_nota = ""
+        if cid in firmas_verif and firma not in FIRMAS_OK:
+            firma = firmas_verif[cid].get("estado") or firma
+            firma_nota = firmas_verif[cid].get("nota") or ""
         dup_ctos = set()
         if (ci.get("tipo_transaccion") or "") == "Venta Nueva":
             kt = norm_tid(ci.get("tax_id"))
@@ -949,7 +967,7 @@ def main():
                 for cname, cci in activos_by_key.get((comp, kt), []):
                     if cname and cname != own_cto and cci != cid:
                         dup_ctos.add(f"{cname} (activo)")
-        motivos, calc = validar(ci, bib, syn, plans, B.get(cid, []), M.get(cid, []), S.get(cid, []), today, firma, dup_ctos)
+        motivos, calc = validar(ci, bib, syn, plans, B.get(cid, []), M.get(cid, []), S.get(cid, []), today, firma, dup_ctos, firma_nota)
         fc = pdate(ci.get("creation"))
         dias = (today - fc).days if fc else None
         reg = (ci.get("regional") or ci.get("custom_regional_de_la_venta") or "").strip() or "Sin Regional"
@@ -968,7 +986,7 @@ def main():
             "valor": round(f2(ci.get("valor_total"))), "ajuste": round(f2(ci.get("ajuste_total"))),
             "nb": len(B.get(cid, [])), "nm": len(M.get(cid, [])), "ns": len(S.get(cid, [])),
             "ok": 0 if motivos else 1, "mot": motivos, "dif": round(calc.get("dif", 0)),
-            "firma": firma, "url": contrato_url(cid), "adj": adj,
+            "firma": firma, "firma_nota": firma_nota, "url": contrato_url(cid), "adj": adj,
         }
         if INCLUIR_PERSONALES:
             rec.update(pii)
@@ -993,7 +1011,7 @@ def main():
     payload = {
         "generado": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "fase": "Pendiente de validación", "politicas": POLITICAS, "sfun_url": BASE_URL,
-        "firmas": [FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA, FIRMA_POR_VERIFICAR, FIRMA_FISICA_SIN_SOPORTE, SIN_FIRMA],
+        "firmas": [FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA, FIRMA_FISICA_VERIFICADA, FIRMA_POR_VERIFICAR, FIRMA_FISICA_SIN_SOPORTE, FIRMA_ADJ_SIN, FIRMA_ADJ_NO_CTO, SIN_FIRMA],
         "records": records, "planes": planes_catalogo,
         "diferencias": diferencias_config(bib, syn, plans),
     }
