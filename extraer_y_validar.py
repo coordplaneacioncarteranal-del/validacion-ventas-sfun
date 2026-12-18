@@ -762,6 +762,11 @@ def main():
     js = "window.DATA = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n"
     with open(os.path.join(DOCS_DIR, "data.js"), "w", encoding="utf-8") as f:
         f.write(js)
+    try:
+        from exportar_excel import build_excel
+        build_excel(payload)
+    except Exception as ex:
+        print(f"[WARN] No se pudo generar Excel: {ex}", flush=True)
     print(f"OK | docs/data.js {len(js)/1048576:.2f} MB | {time.time()-t0:.1f}s", flush=True)
 
 

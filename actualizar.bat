@@ -18,7 +18,7 @@ if errorlevel 1 goto fin
 git remote get-url origin >nul 2>nul
 if errorlevel 1 goto fin
 echo Publicando en GitHub...
-git add docs/index.html docs/data.js extraer_y_validar.py actualizar.bat README.md .gitignore
+git add docs/index.html docs/data.js extraer_y_validar.py exportar_excel.py actualizar.bat README.md .gitignore
 git commit -m "Actualizacion validacion %date% %time%" >nul 2>nul
 git push origin HEAD
 :fin

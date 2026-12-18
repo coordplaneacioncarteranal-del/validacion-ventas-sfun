@@ -1,6 +1,7 @@
 # Datos locales que NO se suben a GitHub
 config.json
 biblia_productos.xlsx
+*.xlsx
 data/
 __pycache__/
 *.pyc
