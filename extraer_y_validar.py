@@ -887,11 +887,10 @@ def main():
             S[r["name"]].append(r)
     print(f"      Beneficiarios: {sum(map(len, B.values())):,} | Mascotas: {sum(map(len, M.values())):,} | Servicios: {sum(map(len, S.values())):,}", flush=True)
 
-    print("      Revisando duplicidad de contratos por cédula y compañía (Venta Nueva)...", flush=True)
+    print("      Revisando duplicidad de contratos activos en Previsión por cédula y compañía (Venta Nueva)...", flush=True)
     def norm_tid(val):
         return re.sub(r"[^0-9A-Za-z]", "", str(val or "")).upper()
 
-    pend_vn_by_key = defaultdict(set)
     vn_tids_raw = set()
     for ci in cis:
         if (ci.get("tipo_transaccion") or "") == "Venta Nueva":
@@ -899,7 +898,6 @@ def main():
             kt = norm_tid(raw_t)
             comp = (ci.get("company") or "").strip()
             if kt and comp:
-                pend_vn_by_key[(comp, kt)].add(ci["name"])
                 vn_tids_raw.add(raw_t)
     activos_by_key = defaultdict(list)  # (comp, kt) -> list of (contrato_name, contrato_inicial)
     vn_tids_list = sorted(vn_tids_raw)
@@ -920,7 +918,7 @@ def main():
             comp = (ct.get("company") or "").strip()
             if kt and comp:
                 activos_by_key[(comp, kt)].append((ct.get("name") or "", ct.get("contrato_inicial") or ""))
-    print(f"      Cédulas Venta Nueva revisadas: {len(vn_tids_list):,} | Coincidencias activas: {len(activos_by_key):,}", flush=True)
+    print(f"      Cédulas Venta Nueva revisadas: {len(vn_tids_list):,} | Coincidencias activas en Previsión: {len(activos_by_key):,}", flush=True)
 
     def clean_addr(html):
         s = re.sub(r"<br\s*/?>", ", ", str(html or ""), flags=re.I)
@@ -944,9 +942,6 @@ def main():
                 for cname, cci in activos_by_key.get((comp, kt), []):
                     if cname and cname != own_cto and cci != cid:
                         dup_ctos.add(f"{cname} (activo)")
-                for other_ci in pend_vn_by_key.get((comp, kt), ()):
-                    if other_ci != cid:
-                        dup_ctos.add(f"{other_ci} (pendiente)")
         motivos, calc = validar(ci, bib, syn, plans, B.get(cid, []), M.get(cid, []), S.get(cid, []), today, firma, dup_ctos)
         fc = pdate(ci.get("creation"))
         dias = (today - fc).days if fc else None
