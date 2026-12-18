@@ -39,7 +39,8 @@ def auto_width(ws, max_w=55):
         ws.column_dimensions[letter].width = min(max(mx + 2, 10), max_w)
 
 
-def build_excel(payload=None, out_path=OUT_XLSX):
+def build_excel(payload=None, out_path=OUT_XLSX, pii_map=None):
+    pii_map = pii_map or {}
     if payload is None:
         txt = open(DATA_JS, encoding="utf-8").read()
         payload = json.loads(txt[len("window.DATA = "):].rstrip().rstrip(";"))
@@ -129,6 +130,7 @@ def build_excel(payload=None, out_path=OUT_XLSX):
     DET_HEADERS = [
         "Contrato", "Estado", "Políticas de rechazo", "Motivos", "Detalle (por qué no cumple)",
         "Firma del cliente", "Adjuntos (links)", "Fecha", "Días", "Antigüedad",
+        "Titular / Contratante", "Cédula", "Teléfono", "Dirección",
         "Compañía", "Regional", "Sede", "Producto", "Parámetros del producto (SFUN)", "Vendedor", "Tipo de venta", "Canal",
         "Valor total", "Diferencia liquidación", "Beneficiarios", "Mascotas", "Servicios", "Link SFUN",
     ]
@@ -143,11 +145,17 @@ def build_excel(payload=None, out_path=OUT_XLSX):
             dets = "" if is_ok else " | ".join(m["d"] for m in r["mot"])
             adj_str = " | ".join(f"{a['t']}: {a['u']}" for a in (r.get("adj") or []))
             p_res = (planes.get(r["prod"]) or {}).get("resumen") or "—"
+            pi = pii_map.get(r["id"]) or {}
+            tit = pi.get("tit") or r.get("tit") or ""
+            ced = pi.get("ced") or r.get("ced") or ""
+            tel = pi.get("tel") or r.get("tel") or ""
+            dir_ = pi.get("dir") or r.get("dir") or ""
             wsd.append([
                 r["id"],
                 "CUMPLE" if is_ok else "NO CUMPLE",
                 pols, mots, dets,
                 r["firma"], adj_str, r["f"], r["dias"], r["tramo"],
+                tit, ced, tel, dir_,
                 r["emp"], r["reg"], r["sede"], r["prod"], p_res, r["vend"], r["tipo"], r["canal"],
                 r["valor"], r["dif"], r["nb"], r["nm"], r["ns"], r["url"],
             ])
@@ -168,13 +176,15 @@ def build_excel(payload=None, out_path=OUT_XLSX):
             else:
                 c_f.fill = WARN_FILL
                 c_f.font = WARN_FONT
-            wsd.cell(rr, 19).number_format = "$#,##0"
-            wsd.cell(rr, 20).number_format = "$#,##0"
+            wsd.cell(rr, 23).number_format = "$#,##0"
+            wsd.cell(rr, 24).number_format = "$#,##0"
         style_header(wsd)
         widths = {
             "A": 15, "B": 13, "C": 28, "D": 40, "E": 55, "F": 30, "G": 45,
-            "H": 12, "I": 8, "J": 14, "K": 24, "L": 20, "M": 18, "N": 26, "O": 52,
-            "P": 28, "Q": 16, "R": 16, "S": 14, "T": 18, "U": 13, "V": 11, "W": 11, "X": 42,
+            "H": 12, "I": 8, "J": 14,
+            "K": 30, "L": 15, "M": 15, "N": 38,
+            "O": 24, "P": 20, "Q": 18, "R": 26, "S": 52,
+            "T": 28, "U": 16, "V": 16, "W": 14, "X": 18, "Y": 13, "Z": 11, "AA": 11, "AB": 42,
         }
         for k, v in widths.items():
             wsd.column_dimensions[k].width = v

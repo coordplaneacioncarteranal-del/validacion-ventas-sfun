@@ -847,7 +847,7 @@ def main():
     print("[3/6] Descargando contratos iniciales 'Pendiente de validación'...", flush=True)
     cis = fetch(s, "Contrato inicial", [
         "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor", "contrato",
-        "regional", "custom_regional_de_la_venta", "sede", "municipio", "custom_ciudad_de_venta", "titular", "tax_id",
+        "regional", "custom_regional_de_la_venta", "sede", "municipio", "custom_ciudad_de_venta", "titular", "tax_id", "phone", "address_display", "contratante_display",
         "fecha_nacimiento", "valor_total", "valor_adicional_afiliados", "valor_complementarios", "valor_mascotas",
         "ajuste_total", "ajuste_nagativo", "val_descuento", "cuota_inscripcion", "valor_seguro_contratante",
         "firmado_en_fisico", "soporte_firma_fisica", "copia_de_contrato", "huella_firma", "fecha_firma_fisica"], F)
@@ -916,8 +916,16 @@ def main():
                 activos_by_key[(comp, kt)].append((ct.get("name") or "", ct.get("contrato_inicial") or ""))
     print(f"      Cédulas Venta Nueva revisadas: {len(vn_tids_list):,} | Coincidencias activas: {len(activos_by_key):,}", flush=True)
 
+    def clean_addr(html):
+        s = re.sub(r"<br\s*/?>", ", ", str(html or ""), flags=re.I)
+        s = re.sub(r"<[^>]+>", " ", s)
+        s = re.sub(r"(?:Tel[eé]fono|Correo\s+electr[oó]nico)\s*:.*$", "", s, flags=re.I | re.S)
+        s = re.sub(r"\s*,\s*(?:,\s*)+", ", ", s)
+        return re.sub(r"\s+", " ", s).strip(" ,")
+
     print("[5/6] Validando contra la biblia y parámetros SFUN...", flush=True)
     records = []
+    pii_map = {}
     for ci in cis:
         cid = ci["name"]
         firma, adj = clasificar_firma(ci, FILES.get(cid, []), cid in con_trazo)
@@ -937,6 +945,13 @@ def main():
         fc = pdate(ci.get("creation"))
         dias = (today - fc).days if fc else None
         reg = (ci.get("regional") or ci.get("custom_regional_de_la_venta") or "").strip() or "Sin Regional"
+        pii = {
+            "tit": (ci.get("titular") or "").strip(),
+            "ced": (ci.get("tax_id") or "").strip(),
+            "tel": (ci.get("phone") or "").strip(),
+            "dir": clean_addr(ci.get("address_display") or ci.get("contratante_display")),
+        }
+        pii_map[cid] = pii
         rec = {
             "id": cid, "f": str(ci.get("creation") or "")[:10], "dias": dias, "tramo": tramo(dias),
             "emp": (ci.get("company") or "Sin compañía").strip(), "reg": reg, "sede": (ci.get("sede") or "").strip(),
@@ -948,8 +963,7 @@ def main():
             "firma": firma, "url": contrato_url(cid), "adj": adj,
         }
         if INCLUIR_PERSONALES:
-            rec["tit"] = (ci.get("titular") or "").strip()
-            rec["ced"] = (ci.get("tax_id") or "").strip()
+            rec.update(pii)
         records.append(rec)
 
     tot = len(records)
@@ -980,7 +994,7 @@ def main():
         f.write(js)
     try:
         from exportar_excel import build_excel
-        build_excel(payload)
+        build_excel(payload, pii_map=pii_map)
     except Exception as ex:
         print(f"[WARN] No se pudo generar Excel: {ex}", flush=True)
     print(f"OK | docs/data.js {len(js)/1048576:.2f} MB | {time.time()-t0:.1f}s", flush=True)
