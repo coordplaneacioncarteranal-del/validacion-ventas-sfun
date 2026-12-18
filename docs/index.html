@@ -295,7 +295,7 @@ function renderDet(){
   const sl = rows.slice(page*PS, page*PS+PS);
   document.getElementById('detCount').textContent = `${fmt(n)} contratos (${fmt(rows.filter(r=>r.ok).length)} cumplen · ${fmt(rows.filter(r=>!r.ok).length)} no cumplen)`;
   document.getElementById('pg').textContent = `Página ${page+1} de ${pages}`;
-  document.getElementById('tDet').innerHTML = `<tr><th>Contrato</th><th>Estado</th><th>Política y motivo (por qué no cumple)</th><th>Firma del cliente</th><th>Adjuntos</th><th>Fecha</th><th class="num">Días</th><th>Regional</th><th>Producto</th><th>Vendedor</th><th>Tipo</th><th>Canal</th>${hasPers?'<th>Titular</th><th>Cédula</th>':''}<th class="num">Valor</th><th class="num">Benef.</th></tr>` +
+  document.getElementById('tDet').innerHTML = `<tr><th>Contrato</th><th>Estado</th><th>Política y motivo (por qué no cumple)</th><th>Firma del cliente</th><th>Adjuntos</th><th>Fecha</th><th class="num">Días</th><th>Regional</th><th>Producto</th><th>Vendedor</th><th>Tipo</th><th>Canal</th>${hasPers?'<th>Titular</th><th>Cédula</th>':''}<th class="num">Valor SFUN</th><th class="num">Valor esperado</th><th class="num">Benef.</th></tr>` +
     sl.map(r => `<tr>
       <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.id)}</b></a></td>
       <td>${r.ok?'<span class="badge b-ok">CUMPLE</span>':'<span class="badge b-bad">NO CUMPLE</span>'}</td>
@@ -304,16 +304,16 @@ function renderDet(){
       <td class="adj">${r.adj.length?r.adj.map(a=>`<a href="${esc(a.u)}" target="_blank" rel="noopener" title="${esc(a.n)}">📎 ${esc(a.t)}</a>`).join(''):'<span style="color:var(--mut)">Sin adjuntos</span>'}</td>
       <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td title="${esc((D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'')}">${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
       ${hasPers?`<td>${esc(r.tit)}</td><td>${esc(r.ced)}</td>`:''}
-      <td class="num">${money(r.valor)}</td><td class="num">${r.nb}</td></tr>`).join('');
+      <td class="num">${money(r.valor)}</td><td class="num" title="${esc(r.desg||'')}">${money(r.val_esp)}</td><td class="num">${r.nb}</td></tr>`).join('');
 }
 document.getElementById('prev').onclick = () => { if(page>0){page--; renderDet();} };
 document.getElementById('next').onclick = () => { if((page+1)*PS < curRows.length){page++; renderDet();} };
 document.getElementById('exp').onclick = () => {
-  const head = ['Contrato','Link SFUN','Estado','Políticas','Motivos','Detalle','Firma del cliente','Link contrato firmado / adjuntos','Fecha','Días','Compañía','Regional','Sede','Producto','Vendedor','Tipo','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor','Beneficiarios','Mascotas','Diferencia liquidación']);
+  const head = ['Contrato','Link SFUN','Estado','Políticas','Motivos','Detalle','Firma del cliente','Link contrato firmado / adjuntos','Fecha','Días','Compañía','Regional','Sede','Producto','Vendedor','Tipo','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor SFUN','Valor esperado','Diferencia liquidación','Desglose esperado','Beneficiarios','Mascotas']);
   const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
   const lines = [head.map(q).join(';')];
   curRows.forEach(r => lines.push([r.id, r.url, r.ok?'CUMPLE':'NO CUMPLE', r.ok?'':[...new Set(r.mot.map(m=>m.p))].join(' | '), r.ok?'Cumple':r.mot.map(m=>m.m).join(' | '), r.mot.map(m=>m.d).join(' | '),
-    r.firma, r.adj.map(a=>a.t+': '+a.u).join(' | '), r.f, r.dias, r.emp, r.reg, r.sede, r.prod, r.vend, r.tipo, r.canal].concat(hasPers?[r.tit,r.ced]:[]).concat([r.valor, r.nb, r.nm, r.dif]).map(q).join(';')));
+    r.firma, r.adj.map(a=>a.t+': '+a.u).join(' | '), r.f, r.dias, r.emp, r.reg, r.sede, r.prod, r.vend, r.tipo, r.canal].concat(hasPers?[r.tit,r.ced]:[]).concat([r.valor, r.val_esp, r.dif, r.desg, r.nb, r.nm]).map(q).join(';')));
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'validacion_ventas_pendientes.csv'; a.click();
 };

@@ -700,14 +700,49 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     elif servs and not serv_rows:
         fail(P_SERVICIOS, "Producto no admite servicios adicionales", f"'{plan_name}' no tiene servicios adicionales configurados y el contrato trae {len(servs)}.")
 
-    # ---------------- LIQUIDACIÓN (solo venta nueva)
+    # ---------------- CÁLCULO VALOR TOTAL ESPERADO Y LIQUIDACIÓN
+    v_exc = f2(ci.get("valor_adicional_afiliados"))
+    v_comp = f2(ci.get("valor_complementarios"))
+    v_masc = f2(ci.get("valor_mascotas"))
+    v_seg = f2(ci.get("valor_seguro_contratante"))
+    v_aj = f2(ci.get("ajuste_total"))
+    v_aj_neg = f2(ci.get("ajuste_nagativo"))
+    v_desc = f2(ci.get("val_descuento"))
+    v_tot = f2(ci.get("valor_total"))
+    vm_ci = f2(ci.get("valor_mensual"))
+    vm_plan = f2(sp.get("valor_mensual"))
+
+    base_esp = (vm_ci or vm_plan) if (vm_ci > 0 or (es_masc_plan and vm_plan > 0)) else 0.0
+    exc_e = exc_esperado if (exc_rows and nb and not es_masc_plan) else v_exc
+    comp_e = comp_esperado if (serv_rows and servs and not es_masc_plan) else v_comp
+    masc_e = masc_esperado if (mascotas and esp_rows and not es_masc_plan) else (0.0 if base_esp > 0 else v_masc)
+    val_esp = max(0.0, base_esp + exc_e + comp_e + masc_e + v_seg + v_aj - v_aj_neg - v_desc)
+
+    dparts = []
+    if base_esp:
+        dparts.append(f"Base:${base_esp:,.0f}")
+    if exc_e:
+        dparts.append(f"Exc:${exc_e:,.0f}")
+    if comp_e:
+        dparts.append(f"Serv:${comp_e:,.0f}")
+    if masc_e:
+        dparts.append(f"Masc:${masc_e:,.0f}")
+    if v_seg:
+        dparts.append(f"Seg:${v_seg:,.0f}")
+    if v_aj:
+        dparts.append(f"Aj:${v_aj:,.0f}")
+    if v_aj_neg:
+        dparts.append(f"AjNeg:-${v_aj_neg:,.0f}")
+    if v_desc:
+        dparts.append(f"Desc:-${v_desc:,.0f}")
+
+    calc = {
+        "exc_esp": exc_e, "exc_sfun": v_exc, "comp_esp": comp_e, "comp_sfun": v_comp,
+        "masc_esp": masc_e, "masc_sfun": v_masc, "val_esp": val_esp,
+        "desglose": " + ".join(dparts) if dparts else "—", "dif": 0.0,
+    }
+
     if venta_nueva:
-        v_exc = f2(ci.get("valor_adicional_afiliados"))
-        v_comp = f2(ci.get("valor_complementarios"))
-        v_masc = f2(ci.get("valor_mascotas"))
-        v_tot = f2(ci.get("valor_total"))
-        calc = {"exc_esp": exc_esperado, "exc_sfun": v_exc, "comp_esp": comp_esperado, "comp_sfun": v_comp,
-                "masc_esp": masc_esperado, "masc_sfun": v_masc}
         dif_total = 0.0
         if exc_rows and nb and not es_masc_plan and abs(v_exc - exc_esperado) >= TOL:
             d = v_exc - exc_esperado
@@ -724,16 +759,14 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             dif_total += d
             fail(P_LIQUIDACION, "Mascotas mal liquidadas" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
                  f"SFUN ${v_masc:,.0f} vs plan ${masc_esperado:,.0f} (diferencia ${d:,.0f}).")
-        # Valor mensual base para planes con tarifa fija (ej. Mascotas, Vive+)
-        vm_base = f2(sp.get("valor_mensual"))
-        if vm_base > 0 and v_tot > 0:
+        if vm_plan > 0 and v_tot > 0:
             desc_max = max(f2(sp.get("porcentaje")), f2(sp.get("percent_discount_pet")))
-            min_ok = vm_base * (1.0 - desc_max / 100.0) - TOL
+            min_ok = vm_plan * (1.0 - desc_max / 100.0) - TOL
             if v_tot < min_ok:
-                d = v_tot - vm_base
+                d = v_tot - vm_plan
                 dif_total += d
                 fail(P_LIQUIDACION, "Valor inferior a la tarifa base del producto",
-                     f"Total ${v_tot:,.0f} menor que tarifa base ${vm_base:,.0f} (desc. máx {desc_max:g}%).")
+                     f"Total ${v_tot:,.0f} menor que tarifa base ${vm_plan:,.0f} (desc. máx {desc_max:g}%).")
         if v_tot <= 0:
             fail(P_LIQUIDACION, "Valor total en $0", "El contrato tiene valor total $0.")
         calc["dif"] = dif_total
@@ -869,7 +902,7 @@ def main():
     cis = fetch(s, "Contrato inicial", [
         "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor", "contrato",
         "regional", "custom_regional_de_la_venta", "sede", "municipio", "custom_ciudad_de_venta", "titular", "tax_id", "phone", "address_display", "contratante_display",
-        "fecha_nacimiento", "valor_total", "valor_adicional_afiliados", "valor_complementarios", "valor_mascotas",
+        "fecha_nacimiento", "valor_mensual", "valor_total", "valor_adicional_afiliados", "valor_complementarios", "valor_mascotas",
         "ajuste_total", "ajuste_nagativo", "val_descuento", "cuota_inscripcion", "valor_seguro_contratante",
         "firmado_en_fisico", "soporte_firma_fisica", "copia_de_contrato", "huella_firma", "fecha_firma_fisica"], F)
     print(f"      {len(cis):,} contratos.", flush=True)
@@ -983,7 +1016,7 @@ def main():
             "emp": (ci.get("company") or "Sin compañía").strip(), "reg": reg, "sede": (ci.get("sede") or "").strip(),
             "prod": (ci.get("plan") or "Sin producto").strip(), "vend": (ci.get("vendedor") or "Sin vendedor").strip(),
             "tipo": ci.get("tipo_transaccion") or "Sin tipo", "canal": (ci.get("canales") or "Sin canal").strip(),
-            "valor": round(f2(ci.get("valor_total"))), "ajuste": round(f2(ci.get("ajuste_total"))),
+            "valor": round(f2(ci.get("valor_total"))), "val_esp": round(calc.get("val_esp", 0)), "desg": calc.get("desglose", "—"), "ajuste": round(f2(ci.get("ajuste_total"))),
             "nb": len(B.get(cid, [])), "nm": len(M.get(cid, [])), "ns": len(S.get(cid, [])),
             "ok": 0 if motivos else 1, "mot": motivos, "dif": round(calc.get("dif", 0)),
             "firma": firma, "firma_nota": firma_nota, "url": contrato_url(cid), "adj": adj,
