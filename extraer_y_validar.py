@@ -450,7 +450,7 @@ def export_plan_catalog(plans, bib):
 
 
 # ----------------------------------------------------------------- validación
-def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=None):
+def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=None, dup_contratos=None):
     motivos = []
 
     def fail(pol, mot, det):
@@ -509,7 +509,17 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
          "basico": bool(int(x.get("basico") or 0)), "auto": bool(int(x.get("agregar_aut_contrato") or 0))}
         for x in (sp.get("servicios_comple") or []) if x.get("complementarios")
     ])
-    es_masc_plan = "MASCOTA" in norm(plan_name) or "MASCOTA" in norm(sp.get("tipo_contrato")) or norm(sp.get("tipo_de_plan")) == "MASCOTAS"
+    es_solo_mascota_jr = (
+        "MASCOTA" in norm(ci.get("convenio_empresarial"))
+        and "JARDINES DEL RENACER" in norm(ci.get("company"))
+        and nb == 0
+    )
+    es_masc_plan = (
+        es_solo_mascota_jr
+        or "MASCOTA" in norm(plan_name)
+        or "MASCOTA" in norm(sp.get("tipo_contrato"))
+        or norm(sp.get("tipo_de_plan")) == "MASCOTAS"
+    )
 
     # edades de beneficiarios
     ages = []
@@ -621,7 +631,7 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             if bad and (b is not None or int(sp.get("solo_especies_de_la_lista") or 0)):
                 fail(P_ESPECIES, "Especie no permitida en el producto", f"Especie(s) {', '.join(bad)} no permitidas (permitidas: {', '.join(esp_map)}).")
             masc_esperado = sum(esp_map.get(norm(m.get("especie")), {"valor": 0})["valor"] for m in mascotas)
-        emx = i2(sp.get("edad_mascotas"), 0)
+        emx = i2(sp.get("edad_mascotas"), 0) or (9 if es_solo_mascota_jr else 0)
         if emx:
             viejas = []
             for m in mascotas:
@@ -633,8 +643,6 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
                     viejas.append(f"{m.get('nombre_mascota') or 'Mascota'} ({e:g} {m.get('custom_unidad_de_edad') or 'años'})")
             if viejas:
                 fail(P_ESPECIES, "Edad de mascota fuera de rango", f"Máximo {emx} años: {', '.join(viejas[:3])}.")
-        if es_masc_plan and i2(sp.get("afiliados_max"), 0) and len(mascotas) > i2(sp.get("afiliados_max"), 0) and not int(sp.get("enables_exeed_benef_limit") or 0):
-            fail(P_ESPECIES, "Excede cantidad máxima de mascotas", f"{len(mascotas)} mascotas; máximo {sp.get('afiliados_max')}.")
     elif es_masc_plan:
         fail(P_ESPECIES, "Producto de mascotas sin mascotas", f"'{plan_name}' es de mascotas y no tiene mascotas registradas.")
 
@@ -724,10 +732,13 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             fail(P_SFUN, "Canal no especificado", f"Canales permitidos: {', '.join(sorted(canales))}.")
         elif canal not in canales:
             fail(P_SFUN, "Canal no permitido para el producto", f"Canal '{canal}' no habilitado (permitidos: {', '.join(sorted(canales))}).")
-        elif canales[canal] == 1 and venta_nueva and f2(ci.get("cuota_inscripcion")) <= 0:
-            fail(P_SFUN, "Sin cuota inicial (exigida por el canal)", f"El canal '{canal}' exige cuota inicial y está en $0.")
+    if dup_contratos:
+        fail(
+            P_SFUN,
+            "Titular ya tiene contrato en la misma compañía",
+            f"La cédula del titular ya registra otro(s) contrato(s) en {ci_comp}: {', '.join(sorted(dup_contratos)[:5])}.",
+        )
     amin = i2(sp.get("afiliados_min"), 0)
-    es_masc_plan = "MASCOTA" in norm(plan_name) or "MASCOTA" in norm(sp.get("tipo_contrato"))
     if amin and not es_masc_plan and nb < amin:
         fail(P_SFUN, "Beneficiarios por debajo del mínimo", f"Tiene {nb}; mínimo {amin}.")
     atot = i2(sp.get("afiliados_totales"), 0)
@@ -835,7 +846,7 @@ def main():
     F = [["fase_venta", "=", "Pendiente de validación"]]
     print("[3/6] Descargando contratos iniciales 'Pendiente de validación'...", flush=True)
     cis = fetch(s, "Contrato inicial", [
-        "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor",
+        "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor", "contrato",
         "regional", "custom_regional_de_la_venta", "sede", "municipio", "custom_ciudad_de_venta", "titular", "tax_id",
         "fecha_nacimiento", "valor_total", "valor_adicional_afiliados", "valor_complementarios", "valor_mascotas",
         "ajuste_total", "ajuste_nagativo", "val_descuento", "cuota_inscripcion", "valor_seguro_contratante",
@@ -870,12 +881,59 @@ def main():
             S[r["name"]].append(r)
     print(f"      Beneficiarios: {sum(map(len, B.values())):,} | Mascotas: {sum(map(len, M.values())):,} | Servicios: {sum(map(len, S.values())):,}", flush=True)
 
+    print("      Revisando duplicidad de contratos por cédula y compañía (Venta Nueva)...", flush=True)
+    def norm_tid(val):
+        return re.sub(r"[^0-9A-Za-z]", "", str(val or "")).upper()
+
+    pend_vn_by_key = defaultdict(set)
+    vn_tids_raw = set()
+    for ci in cis:
+        if (ci.get("tipo_transaccion") or "") == "Venta Nueva":
+            raw_t = str(ci.get("tax_id") or "").strip()
+            kt = norm_tid(raw_t)
+            comp = (ci.get("company") or "").strip()
+            if kt and comp:
+                pend_vn_by_key[(comp, kt)].add(ci["name"])
+                vn_tids_raw.add(raw_t)
+    activos_by_key = defaultdict(list)  # (comp, kt) -> list of (contrato_name, contrato_inicial)
+    vn_tids_list = sorted(vn_tids_raw)
+    for i in range(0, len(vn_tids_list), 200):
+        lote = vn_tids_list[i:i + 200]
+        for ct in fetch(
+            s,
+            "Contrato",
+            ["name", "company", "tax_id", "contrato_inicial"],
+            [
+                ["tax_id", "in", lote],
+                ["estado_contrato", "!=", "Retirado"],
+                ["estado_de_venta", "not in", ["Enviar a Retiro", "Anulado"]],
+            ],
+            2000,
+        ):
+            kt = norm_tid(ct.get("tax_id"))
+            comp = (ct.get("company") or "").strip()
+            if kt and comp:
+                activos_by_key[(comp, kt)].append((ct.get("name") or "", ct.get("contrato_inicial") or ""))
+    print(f"      Cédulas Venta Nueva revisadas: {len(vn_tids_list):,} | Coincidencias activas: {len(activos_by_key):,}", flush=True)
+
     print("[5/6] Validando contra la biblia y parámetros SFUN...", flush=True)
     records = []
     for ci in cis:
         cid = ci["name"]
         firma, adj = clasificar_firma(ci, FILES.get(cid, []), cid in con_trazo)
-        motivos, calc = validar(ci, bib, syn, plans, B.get(cid, []), M.get(cid, []), S.get(cid, []), today, firma)
+        dup_ctos = set()
+        if (ci.get("tipo_transaccion") or "") == "Venta Nueva":
+            kt = norm_tid(ci.get("tax_id"))
+            comp = (ci.get("company") or "").strip()
+            own_cto = (ci.get("contrato") or "").strip()
+            if kt and comp:
+                for cname, cci in activos_by_key.get((comp, kt), []):
+                    if cname and cname != own_cto and cci != cid:
+                        dup_ctos.add(f"{cname} (activo)")
+                for other_ci in pend_vn_by_key.get((comp, kt), ()):
+                    if other_ci != cid:
+                        dup_ctos.add(f"{other_ci} (pendiente)")
+        motivos, calc = validar(ci, bib, syn, plans, B.get(cid, []), M.get(cid, []), S.get(cid, []), today, firma, dup_ctos)
         fc = pdate(ci.get("creation"))
         dias = (today - fc).days if fc else None
         reg = (ci.get("regional") or ci.get("custom_regional_de_la_venta") or "").strip() or "Sin Regional"

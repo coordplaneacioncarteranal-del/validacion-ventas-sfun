@@ -314,8 +314,14 @@ def build_excel(payload=None, out_path=OUT_XLSX):
         style_header(wspar)
         auto_width(wspar, 35)
 
-    wb.save(out_path)
-    print(f"OK | {out_path} ({os.path.getsize(out_path)/1024:.1f} KB)")
+    try:
+        wb.save(out_path)
+        print(f"OK | {out_path} ({os.path.getsize(out_path)/1024:.1f} KB)")
+    except PermissionError:
+        import datetime
+        alt = out_path.replace(".xlsx", f"_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        wb.save(alt)
+        print(f"OK (archivo principal abierto en Excel, guardado como copia) | {alt} ({os.path.getsize(alt)/1024:.1f} KB)")
 
 
 if __name__ == "__main__":
