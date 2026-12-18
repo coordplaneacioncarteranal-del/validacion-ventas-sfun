@@ -1,0 +1,773 @@
+"""
+Validador de ventas 'Pendiente de validación' (Contrato inicial - SFUN)
+contra la BIBLIA de productos (biblia_productos.xlsx) + parámetros del Plan en SFUN.
+
+Salida: docs/data.js  (consumido por docs/index.html)
+"""
+import datetime
+import json
+import os
+import re
+import sys
+import time
+import unicodedata
+from collections import Counter, defaultdict
+
+import openpyxl
+import requests
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(SCRIPT_DIR, "config.json")
+BIBLIA_PATH = os.path.join(SCRIPT_DIR, "biblia_productos.xlsx")
+DOCS_DIR = os.path.join(SCRIPT_DIR, "docs")
+os.makedirs(DOCS_DIR, exist_ok=True)
+
+with open(CONFIG_PATH, encoding="utf-8") as f:
+    CFG = json.load(f)
+BASE_URL = CFG["sfun_url"].rstrip("/")
+INCLUIR_PERSONALES = bool(CFG.get("incluir_datos_personales", False))
+TOL = 100  # tolerancia en pesos para diferencias de liquidación
+
+# Políticas (categorías de rechazo)
+P_PRODUCTO = "Producto"
+P_EXCEDENTES = "Excedentes / Edad"
+P_PARENTESCOS = "Parentescos"
+P_ESPECIES = "Especies / Mascotas"
+P_SERVICIOS = "Servicios adicionales"
+P_LIQUIDACION = "Liquidación (precio)"
+P_SFUN = "Parámetros SFUN"
+P_FIRMA = "Firma del cliente"
+POLITICAS = [P_FIRMA, P_PRODUCTO, P_EXCEDENTES, P_PARENTESCOS, P_ESPECIES, P_SERVICIOS, P_LIQUIDACION, P_SFUN]
+
+FIRMA_DIGITAL_OTP = "Firma digital OTP"
+FIRMA_DIGITAL_TRAZO = "Firma digital (trazo)"
+FIRMA_FISICA = "Firma física con soporte"
+FIRMA_FISICA_SIN_SOPORTE = "Marcado físico SIN soporte"
+FIRMA_POR_VERIFICAR = "Adjunto por verificar (posible firma física)"
+SIN_FIRMA = "SIN firma del cliente"
+FIRMAS_OK = {FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA}
+
+
+def full_url(u):
+    if not u:
+        return ""
+    u = str(u)
+    return u if u.startswith("http") else BASE_URL + (u if u.startswith("/") else "/" + u)
+
+
+def contrato_url(name):
+    return f"{BASE_URL}/app/contrato-inicial/{requests.utils.quote(name)}"
+
+
+ADJ_LABELS = {
+    "copia_de_contrato": "Copia de contrato",
+    "soporte_firma_fisica": "Soporte firma física",
+    "primer_pago": "Primer pago",
+    "segundo_pago": "Segundo pago",
+    "autorizacion_libranza": "Autorización libranza",
+    "foto_digital": "Foto",
+}
+
+
+def clasificar_firma(ci, files, con_trazo):
+    """Clasifica la evidencia de firma del cliente y arma la lista de adjuntos con link."""
+    adj = []
+    seen = set()
+    otp = False
+    pdf_firmado = False
+    for fl in files:
+        url = full_url(fl.get("file_url"))
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        fname = str(fl.get("file_name") or "")
+        low = fname.lower()
+        fld = fl.get("attached_to_field") or ""
+        if "firmado_otp" in low:
+            otp = True
+            tipo = "Contrato firmado (OTP)"
+        elif "_firmado" in low:
+            pdf_firmado = True
+            tipo = "Contrato firmado (PDF)"
+        else:
+            tipo = ADJ_LABELS.get(fld) or ("Soporte" if fld == "archivo" else "Adjunto")
+        adj.append({"t": tipo, "n": fname[:80], "u": url})
+    for fld in ("copia_de_contrato", "soporte_firma_fisica"):
+        u = full_url(ci.get(fld))
+        if u and u not in seen:
+            seen.add(u)
+            adj.append({"t": ADJ_LABELS[fld], "n": u.rsplit("/", 1)[-1][:80], "u": u})
+    tiene_soporte_fisico = bool(ci.get("soporte_firma_fisica") or ci.get("copia_de_contrato"))
+    otros_adj = any(a["t"] in ("Adjunto", "Soporte") for a in adj)
+    if otp or (ci.get("huella_firma") and pdf_firmado):
+        estado = FIRMA_DIGITAL_OTP
+    elif con_trazo or pdf_firmado or ci.get("huella_firma"):
+        estado = FIRMA_DIGITAL_TRAZO
+    elif tiene_soporte_fisico:
+        estado = FIRMA_FISICA
+    elif int(ci.get("firmado_en_fisico") or 0):
+        estado = FIRMA_FISICA_SIN_SOPORTE
+    elif otros_adj:
+        estado = FIRMA_POR_VERIFICAR
+    else:
+        estado = SIN_FIRMA
+    order = {"Contrato firmado (OTP)": 0, "Contrato firmado (PDF)": 1, "Copia de contrato": 2, "Soporte firma física": 3}
+    adj.sort(key=lambda a: order.get(a["t"], 9))
+    return estado, adj
+
+
+# ----------------------------------------------------------------- utilidades
+def norm(txt):
+    s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", s).strip().upper()
+
+
+def norm_key(txt):
+    s = norm(txt).lower()
+    s = s.replace("smdlv", "smldv")
+    s = re.sub(r"[^a-z0-9]", "", s)
+    return s
+
+
+SERV_ALIAS = {
+    "postfinales": "postfinalindividual",
+    "postfinal": "postfinalindividual",
+    "postdestinofinal": "postfinalindividual",
+    "cofresuperior": "cofresuperiorind",
+    "cofresuperiorprevisionindividual": "cofresuperiorind",
+    "ramocubrecajaindividual": "ramocubrecaja",
+    "acompanamientomusical": "acompanamientomusicalprevisionindividual",
+    "repatriacionamerica": "repatriacionamericayeuropa",
+    "expatriacionamericayeuropa": "expatriacionamericayeuropa",
+}
+
+
+def serv_key(txt):
+    k = norm_key(txt)
+    return SERV_ALIAS.get(k, k)
+
+
+def is_destino_final(key):
+    return key.startswith("destinofinal")
+
+
+def f2(v, d=0.0):
+    try:
+        return float(v) if v not in (None, "") else d
+    except (TypeError, ValueError):
+        return d
+
+
+def i2(v, d=None):
+    try:
+        return int(float(v)) if v not in (None, "") else d
+    except (TypeError, ValueError):
+        return d
+
+
+def pdate(v):
+    try:
+        return datetime.date.fromisoformat(str(v)[:10]) if v else None
+    except ValueError:
+        return None
+
+
+def age_at(born, ref):
+    if not born:
+        return None
+    return ref.year - born.year - ((ref.month, ref.day) < (born.month, born.day))
+
+
+def range_match(age, op, rng):
+    nums = [int(x) for x in re.findall(r"\d+", str(rng or ""))]
+    if age is None or not nums:
+        return False
+    op = norm(op)
+    if op == "MENOR A":
+        return age < nums[0]
+    if op == "MENOR O IGUAL A":
+        return age <= nums[0]
+    if op == "MAYOR A":
+        return age > nums[0]
+    if op == "MAYOR O IGUAL A":
+        return age >= nums[0]
+    if op == "ENTRE" and len(nums) >= 2:
+        return nums[0] <= age <= nums[1]
+    if op in ("IGUAL A", "IGUAL"):
+        return age == nums[0]
+    return False
+
+
+def tipo_contrato_ok(plan_tc, ci_tc):
+    plan_tc, ci_tc = (plan_tc or "").strip(), (ci_tc or "").strip()
+    if not plan_tc or plan_tc == "Otro":
+        return True
+    if not ci_tc:
+        return False
+    if plan_tc == "All Particular":
+        return ci_tc.startswith("Particular")
+    if plan_tc == "All Empresariales":
+        return ci_tc.startswith("Empresarial")
+    if plan_tc == "Particular y Particular Mixto":
+        return ci_tc in ("Particular", "Particular Mixto")
+    if plan_tc == "Empresarial y Empresarial Mixtos":
+        return ci_tc in ("Empresarial", "Empresarial Mixto")
+    return ci_tc == plan_tc
+
+
+# ----------------------------------------------------------------- biblia
+def load_biblia(path):
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+
+    def rows(sheet):
+        ws = wb[sheet]
+        it = ws.iter_rows(values_only=True)
+        hdr = [str(h or "").strip() for h in next(it)]
+        out = []
+        for r in it:
+            if not r or r[0] in (None, ""):
+                continue
+            out.append({hdr[i]: r[i] for i in range(min(len(hdr), len(r)))})
+        return out
+
+    bib = {}
+    for r in rows("Productos"):
+        bib[str(r["Producto"]).strip()] = {
+            "tipo_plan": r.get("Tipo de plan") or "",
+            "tipo_contrato": r.get("Tipo de contrato") or "",
+            "excedentes": [], "parentescos": [], "especies": [], "servicios": [],
+        }
+    for r in rows("Excedentes"):
+        p = str(r["Producto"]).strip()
+        if p in bib:
+            bib[p]["excedentes"].append({"op": r.get("Condición edad"), "rango": str(r.get("Edad / rango") or ""), "valor": f2(r.get("Valor excedente"))})
+    for r in rows("Parentescos"):
+        p = str(r["Producto"]).strip()
+        if p in bib:
+            bib[p]["parentescos"].append({"fila": r.get("Fila"), "parentesco": str(r.get("Parentesco") or "").strip(),
+                                          "cantidad": i2(r.get("Cantidad permitida"), 99),
+                                          "edad_min": i2(r.get("Edad mínima"), 0), "edad_max": i2(r.get("Edad máxima"), 0)})
+    for r in rows("Especies"):
+        p = str(r["Producto"]).strip()
+        if p in bib:
+            bib[p]["especies"].append({"especie": str(r.get("Especie") or "").strip(), "valor": f2(r.get("Valor"))})
+    for r in rows("Servicios adicionales"):
+        p = str(r["Producto"]).strip()
+        if p in bib:
+            bib[p]["servicios"].append({"servicio": str(r.get("Servicio") or "").strip(), "valor": f2(r.get("Valor")),
+                                        "basico": norm(r.get("Básico")) in ("SI", "S"),
+                                        "auto": norm(r.get("Agregar automático al contrato")) in ("SI", "S")})
+    wb.close()
+
+    # Mapa global de sinónimos de parentesco usando la "Fila" (variantes dentro de un mismo producto)
+    syn = {}
+    for p, d in bib.items():
+        by_fila = defaultdict(list)
+        for pr in d["parentescos"]:
+            by_fila[(p, pr["fila"])].append(norm(pr["parentesco"]))
+        for _, names in by_fila.items():
+            canon = next((n for n in names if "(" in n), names[0])
+            for n in names:
+                syn.setdefault(n, canon)
+    base_syn = {"HIJA": "HIJO(A)", "HIJO": "HIJO(A)", "ESPOSA": "ESPOSO(A)", "ESPOSO": "ESPOSO(A)", "CONYUGE": "ESPOSO(A)",
+                "MAMA": "MADRE", "PAPA": "PADRE", "NIETA": "NIETO(A)", "NIETO": "NIETO(A)", "HERMANA": "HERMANO(A)",
+                "HERMANO": "HERMANO(A)", "SOBRINA": "SOBRINO(A)", "SOBRINO": "SOBRINO(A)", "TIA": "TIO(A)", "TIO": "TIO(A)",
+                "SUEGRA": "SUEGRO(A)", "SUEGRO": "SUEGRO(A)", "ABUELA": "ABUELO(A)", "ABUELO": "ABUELO(A)",
+                "PRIMA": "PRIMO(A)", "PRIMO": "PRIMO(A)", "NUERA": "NUERO(A)", "YERNO": "YERNO(A)",
+                "COMPANERA": "COMPAÑERO(A)", "COMPANERO": "COMPAÑERO(A)", "TITULAR": "CONTRATANTE"}
+    for k, v in base_syn.items():
+        syn.setdefault(k, norm(v))
+    return bib, syn
+
+
+def canon_par(p, syn):
+    n = norm(p)
+    return syn.get(n, n)
+
+
+# ----------------------------------------------------------------- SFUN
+def make_session():
+    s = requests.Session()
+    r = s.post(f"{BASE_URL}/api/method/login", data={"usr": CFG["sfun_user"], "pwd": CFG["sfun_pass"]}, timeout=30)
+    r.raise_for_status()
+    if r.json().get("message") != "Logged In":
+        raise RuntimeError("Login SFUN fallido")
+    return s
+
+
+def fetch(s, doctype, fields, filters, page=3000):
+    out, start = [], 0
+    q = requests.utils.quote(doctype)
+    while True:
+        for attempt in range(4):
+            try:
+                r = s.get(f"{BASE_URL}/api/resource/{q}", params={"fields": json.dumps(fields), "filters": json.dumps(filters),
+                                                                   "limit_start": start, "limit_page_length": page}, timeout=120)
+                r.raise_for_status()
+                batch = r.json().get("data", [])
+                break
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(3 * (attempt + 1))
+        out.extend(batch)
+        if len(batch) < page:
+            return out
+        start += len(batch)
+
+
+def fetch_plans(s):
+    names = [x["name"] for x in fetch(s, "Plan", ["name"], [], 500)]
+    plans = {}
+    for n in names:
+        r = s.get(f"{BASE_URL}/api/resource/Plan/{requests.utils.quote(n)}", timeout=30)
+        if r.status_code == 200:
+            d = r.json()["data"]
+            d.pop("beneficios", None)
+            d.pop("custom_beneficios_para_impresion", None)
+            plans[n] = d
+    return plans
+
+
+# ----------------------------------------------------------------- validación
+def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=None):
+    motivos = []
+
+    def fail(pol, mot, det):
+        motivos.append({"p": pol, "m": mot, "d": det})
+
+    # ---------------- FIRMA DEL CLIENTE
+    if firma_estado == SIN_FIRMA:
+        fail(P_FIRMA, "Sin firma del cliente", "No hay firma digital (OTP/trazo), ni contrato firmado adjunto, ni soporte de firma física.")
+    elif firma_estado == FIRMA_FISICA_SIN_SOPORTE:
+        fail(P_FIRMA, "Marcado como firmado en físico sin soporte", "Está marcado 'Firmado en físico' pero no tiene el contrato firmado adjunto.")
+    elif firma_estado == FIRMA_POR_VERIFICAR:
+        fail(P_FIRMA, "Firma no verificada (adjunto sin clasificar)", "No tiene firma digital; tiene un adjunto (imagen/PDF) que puede ser el contrato físico firmado. Abrir el adjunto para confirmar.")
+
+    plan_name = (ci.get("plan") or "").strip()
+    tipo_tx = ci.get("tipo_transaccion") or ""
+    venta_nueva = tipo_tx == "Venta Nueva"
+    ref = pdate(ci.get("creation")) or today
+    nb = len(benefs)
+    b = bib.get(plan_name)
+    sp = plans.get(plan_name) or {}
+    calc = {}
+
+    # ---------------- PRODUCTO
+    if not plan_name:
+        fail(P_PRODUCTO, "Sin producto asignado", "El contrato no tiene Producto Previsión.")
+        return motivos, calc
+    if b is None:
+        fail(P_PRODUCTO, "Producto no activo en la biblia", f"'{plan_name}' no está en la biblia de productos activos de Jardines del Renacer.")
+    if sp and int(sp.get("deshabilitado") or 0):
+        fail(P_PRODUCTO, "Producto deshabilitado en SFUN", f"'{plan_name}' está deshabilitado en SFUN.")
+    tc_ref = (b or {}).get("tipo_contrato") or sp.get("tipo_contrato")
+    if tc_ref and not tipo_contrato_ok(tc_ref, ci.get("convenio_empresarial")):
+        fail(P_PRODUCTO, "Tipo de contrato no permitido", f"Tipo '{ci.get('convenio_empresarial') or 'vacío'}' no permitido; el producto exige '{tc_ref}'.")
+
+    # edades de beneficiarios
+    ages = []
+    for be in benefs:
+        a = i2(be.get("edad_afiliacion"))
+        if a is None:
+            a = i2(be.get("edad"))
+        if a is None and be.get("fecha_nacimiento"):
+            a = age_at(pdate(be.get("fecha_nacimiento")), ref)
+        ages.append(a)
+
+    # ---------------- EXCEDENTES / EDAD (biblia)
+    exc_rows = (b or {}).get("excedentes") or []
+    exc_esperado = 0.0
+    if b is not None and exc_rows and nb:
+        fuera = []
+        for be, a in zip(benefs, ages):
+            if a is None:
+                continue
+            row = next((r for r in exc_rows if range_match(a, r["op"], r["rango"])), None)
+            if row is None:
+                fuera.append(f"{be.get('parentesco') or 'Benef.'} {a} años")
+            else:
+                exc_esperado += row["valor"]
+        if fuera:
+            rangos = ", ".join(f"{r['op']} {r['rango']}" for r in exc_rows)
+            fail(P_EXCEDENTES, "Beneficiario fuera de los rangos de edad de la biblia",
+                 f"{len(fuera)} fuera de rango ({rangos}): {', '.join(fuera[:4])}.")
+    sin_edad = sum(1 for a in ages if a is None)
+    if sin_edad:
+        fail(P_EXCEDENTES, "Beneficiario sin edad / fecha de nacimiento", f"{sin_edad} beneficiario(s) sin edad registrada.")
+
+    # Edad del titular (parámetro SFUN del plan)
+    emin, emax = i2(sp.get("edad_min"), 0), i2(sp.get("edad_max"), 0)
+    if (emin or emax) and nb:
+        edad_tit = age_at(pdate(ci.get("fecha_nacimiento")), ref)
+        if edad_tit is None:
+            for be, a in zip(benefs, ages):
+                if norm(be.get("rol")) == "INSCRITO PRINCIPAL":
+                    edad_tit = a
+                    break
+        if edad_tit is None:
+            fail(P_EXCEDENTES, "Titular sin fecha de nacimiento", f"No se puede validar la edad del titular (rango {emin}-{emax}).")
+        else:
+            if emin and edad_tit < emin:
+                fail(P_EXCEDENTES, "Edad del titular fuera de rango", f"Titular con {edad_tit} años; mínimo {emin}.")
+            tope = emax
+            if exc_rows:
+                tops = [max(int(x) for x in re.findall(r"\d+", r["rango"])) for r in exc_rows if re.findall(r"\d+", r["rango"]) and norm(r["op"]) != "MAYOR A"]
+                if tops and int(sp.get("enables_exeed_benef_limit") or 0):
+                    tope = max(tope, max(tops))
+            if tope and edad_tit > tope:
+                fail(P_EXCEDENTES, "Edad del titular fuera de rango", f"Titular con {edad_tit} años; máximo {tope}.")
+
+    # ---------------- PARENTESCOS (biblia)
+    if b is not None and b["parentescos"] and nb:
+        allowed = {}
+        for pr in b["parentescos"]:
+            allowed[canon_par(pr["parentesco"], syn)] = pr
+        cnt = Counter()
+        no_perm, sin_par = [], 0
+        for be in benefs:
+            raw = be.get("parentesco")
+            if not raw:
+                sin_par += 1
+                continue
+            c = canon_par(raw, syn)
+            cnt[c] += 1
+            if c not in allowed and c not in no_perm:
+                no_perm.append(c)
+        if sin_par:
+            fail(P_PARENTESCOS, "Beneficiario sin parentesco", f"{sin_par} beneficiario(s) sin parentesco.")
+        if no_perm:
+            fail(P_PARENTESCOS, "Parentesco no permitido en el producto", f"No configurados en la biblia para '{plan_name}': {', '.join(no_perm[:5])}.")
+        exced = [f"{k}: {v} (máx {allowed[k]['cantidad']})" for k, v in cnt.items() if k in allowed and allowed[k]["cantidad"] and v > allowed[k]["cantidad"]]
+        if exced:
+            fail(P_PARENTESCOS, "Excede cantidad permitida por parentesco", "; ".join(exced[:4]))
+        fuera_par = []
+        for be, a in zip(benefs, ages):
+            c = canon_par(be.get("parentesco"), syn)
+            pr = allowed.get(c)
+            if pr and a is not None and ((pr["edad_min"] and a < pr["edad_min"]) or (pr["edad_max"] and a > pr["edad_max"])):
+                fuera_par.append(f"{c} {a} años ({pr['edad_min']}-{pr['edad_max']})")
+        if fuera_par:
+            fail(P_PARENTESCOS, "Edad no permitida para el parentesco", "; ".join(fuera_par[:4]))
+
+    # ---------------- ESPECIES / MASCOTAS (biblia + SFUN)
+    masc_esperado = 0.0
+    if mascotas:
+        esp_rows = (b or {}).get("especies") or []
+        esp_map = {norm(e["especie"]): e for e in esp_rows}
+        if b is not None and not esp_rows:
+            fail(P_ESPECIES, "Producto no admite mascotas", f"'{plan_name}' no tiene especies configuradas en la biblia y el contrato trae {len(mascotas)} mascota(s).")
+        elif b is not None:
+            bad = sorted({norm(m.get("especie")) or "SIN ESPECIE" for m in mascotas if norm(m.get("especie")) not in esp_map})
+            if bad:
+                fail(P_ESPECIES, "Especie no permitida en el producto", f"Especie(s) {', '.join(bad)} no permitidas (biblia: {', '.join(esp_map)}).")
+            masc_esperado = sum(esp_map.get(norm(m.get("especie")), {"valor": 0})["valor"] for m in mascotas)
+        emx = i2(sp.get("edad_mascotas"), 0)
+        if emx:
+            viejas = []
+            for m in mascotas:
+                e = f2(m.get("edad"), -1)
+                if e < 0:
+                    continue
+                anos = e / 12.0 if "MES" in norm(m.get("custom_unidad_de_edad")) else e
+                if anos > emx:
+                    viejas.append(f"{m.get('nombre_mascota') or 'Mascota'} ({e:g} {m.get('custom_unidad_de_edad') or 'años'})")
+            if viejas:
+                fail(P_ESPECIES, "Edad de mascota fuera de rango", f"Máximo {emx} años: {', '.join(viejas[:3])}.")
+        cm = i2(sp.get("cantidad_mascotas"), 0)
+        es_masc = "MASCOTA" in norm(plan_name) or "MASCOTA" in norm(sp.get("tipo_contrato"))
+        if es_masc and i2(sp.get("afiliados_max"), 0) and len(mascotas) > i2(sp.get("afiliados_max"), 0) and not int(sp.get("enables_exeed_benef_limit") or 0):
+            fail(P_ESPECIES, "Excede cantidad máxima de mascotas", f"{len(mascotas)} mascotas; máximo {sp.get('afiliados_max')}.")
+    elif "MASCOTA" in norm(plan_name):
+        fail(P_ESPECIES, "Producto de mascotas sin mascotas", f"'{plan_name}' es de mascotas y no tiene mascotas registradas.")
+
+    # ---------------- SERVICIOS ADICIONALES (biblia)
+    comp_esperado = 0.0
+    if b is not None and b["servicios"]:
+        bmap = {serv_key(x["servicio"]): x for x in b["servicios"]}
+        keys = [serv_key(x.get("servicio")) for x in servs]
+        # obligatorios (Agregar automático = Sí)
+        if venta_nueva and nb:
+            falt = []
+            for x in b["servicios"]:
+                if not x["auto"]:
+                    continue
+                k = serv_key(x["servicio"])
+                ok = any(is_destino_final(kk) for kk in keys) if is_destino_final(k) else k in keys
+                if not ok and x["servicio"] not in falt:
+                    falt.append(x["servicio"])
+            if falt:
+                fail(P_SERVICIOS, "Falta servicio obligatorio", f"Servicios automáticos faltantes: {', '.join(falt)}.")
+        no_perm, dup, val_dif = [], [], []
+        seen = Counter()
+        for x, k in zip(servs, keys):
+            seen[(k, int(x.get("grupo_familiar") or 0))] += 1
+            if k not in bmap:
+                if x.get("servicio") not in no_perm:
+                    no_perm.append(x.get("servicio"))
+                continue
+            bv = bmap[k]["valor"]
+            if venta_nueva and abs(f2(x.get("valor")) - bv) >= 1:
+                val_dif.append(f"{x.get('servicio')} ${f2(x.get('valor')):,.0f} (biblia ${bv:,.0f})")
+            comp_esperado += bv * (nb if int(x.get("grupo_familiar") or 0) else 1)
+        for (k, gf), c in seen.items():
+            if c > 1 and gf == 1:
+                dup.append(next((x.get("servicio") for x in servs if serv_key(x.get("servicio")) == k), k))
+        if no_perm:
+            fail(P_SERVICIOS, "Servicio no permitido en el producto", f"No existen en la biblia de '{plan_name}': {', '.join(no_perm[:5])}.")
+        if dup:
+            fail(P_SERVICIOS, "Servicio duplicado", f"Repetidos: {', '.join(dup[:4])}.")
+        if val_dif:
+            fail(P_SERVICIOS, "Valor de servicio distinto a la biblia", "; ".join(val_dif[:4]))
+    elif b is not None and servs and not b["servicios"]:
+        fail(P_SERVICIOS, "Producto no admite servicios adicionales", f"'{plan_name}' no tiene servicios adicionales en la biblia y el contrato trae {len(servs)}.")
+
+    # ---------------- LIQUIDACIÓN (solo venta nueva, productos de la biblia)
+    if venta_nueva and b is not None:
+        v_exc = f2(ci.get("valor_adicional_afiliados"))
+        v_comp = f2(ci.get("valor_complementarios"))
+        v_masc = f2(ci.get("valor_mascotas"))
+        calc = {"exc_esp": exc_esperado, "exc_sfun": v_exc, "comp_esp": comp_esperado, "comp_sfun": v_comp,
+                "masc_esp": masc_esperado, "masc_sfun": v_masc}
+        dif_total = 0.0
+        if exc_rows and nb and abs(v_exc - exc_esperado) >= TOL:
+            d = v_exc - exc_esperado
+            dif_total += d
+            fail(P_LIQUIDACION, "Excedentes mal liquidados" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
+                 f"SFUN ${v_exc:,.0f} vs biblia ${exc_esperado:,.0f} (diferencia ${d:,.0f}).")
+        if b["servicios"] and servs and abs(v_comp - comp_esperado) >= TOL:
+            d = v_comp - comp_esperado
+            dif_total += d
+            fail(P_LIQUIDACION, "Servicios mal liquidados" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
+                 f"SFUN ${v_comp:,.0f} vs biblia ${comp_esperado:,.0f} (diferencia ${d:,.0f}).")
+        if mascotas and b["especies"] and abs(v_masc - masc_esperado) >= TOL:
+            d = v_masc - masc_esperado
+            dif_total += d
+            fail(P_LIQUIDACION, "Mascotas mal liquidadas" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
+                 f"SFUN ${v_masc:,.0f} vs biblia ${masc_esperado:,.0f} (diferencia ${d:,.0f}).")
+        if f2(ci.get("valor_total")) <= 0:
+            fail(P_LIQUIDACION, "Valor total en $0", "El contrato tiene valor total $0.")
+        calc["dif"] = dif_total
+
+    # ---------------- PARÁMETROS SFUN
+    canales = {(c.get("canal") or "").strip(): int(c.get("tiene_ci") or 0) for c in (sp.get("canales_plan") or []) if c.get("canal")}
+    canal = (ci.get("canales") or "").strip()
+    if canales:
+        if not canal:
+            fail(P_SFUN, "Canal no especificado", f"Canales permitidos: {', '.join(sorted(canales))}.")
+        elif canal not in canales:
+            fail(P_SFUN, "Canal no permitido para el producto", f"Canal '{canal}' no habilitado (permitidos: {', '.join(sorted(canales))}).")
+        elif canales[canal] == 1 and venta_nueva and f2(ci.get("cuota_inscripcion")) <= 0:
+            fail(P_SFUN, "Sin cuota inicial (exigida por el canal)", f"El canal '{canal}' exige cuota inicial y está en $0.")
+    amin = i2(sp.get("afiliados_min"), 0)
+    es_masc_plan = "MASCOTA" in norm(plan_name) or "MASCOTA" in norm(sp.get("tipo_contrato"))
+    if amin and not es_masc_plan and nb < amin:
+        fail(P_SFUN, "Beneficiarios por debajo del mínimo", f"Tiene {nb}; mínimo {amin}.")
+    atot = i2(sp.get("afiliados_totales"), 0)
+    if atot and not es_masc_plan and nb > atot:
+        fail(P_SFUN, "Excede afiliados totales", f"Tiene {nb}; máximo {atot}.")
+    munis = {(m.get("municipio") or "").strip() for m in (sp.get("municipios_en_plan") or []) if m.get("municipio")}
+    if munis:
+        mc, mv = (ci.get("municipio") or "").strip(), (ci.get("custom_ciudad_de_venta") or "").strip()
+        if mc not in munis and mv not in munis:
+            fail(P_SFUN, "Municipio fuera de cobertura", f"Municipio '{mc or mv or 'vacío'}' no habilitado para '{plan_name}'.")
+    if not (ci.get("titular") or "").strip():
+        fail(P_SFUN, "Sin titular", "No tiene contratante.")
+    if not (ci.get("tax_id") or "").strip():
+        fail(P_SFUN, "Sin cédula del titular", "El titular no tiene documento.")
+    if int(sp.get("requiere_seguro_vida") or 0) and venta_nueva and f2(ci.get("valor_seguro_contratante")) <= 0:
+        fail(P_SFUN, "Falta seguro de vida obligatorio", "El producto exige seguro de vida.")
+    return motivos, calc
+
+
+# ----------------------------------------------------------------- comparación biblia vs SFUN
+def diferencias_config(bib, syn, plans):
+    out = []
+
+    def add(prod, pol, campo, biblia, sfun):
+        out.append({"producto": prod, "politica": pol, "campo": campo, "biblia": biblia, "sfun": sfun})
+
+    for prod, b in sorted(bib.items()):
+        sp = plans.get(prod)
+        if not sp:
+            add(prod, P_PRODUCTO, "Producto", "Activo", "No existe en SFUN")
+            continue
+        if int(sp.get("deshabilitado") or 0):
+            add(prod, P_PRODUCTO, "Estado", "Activo", "Deshabilitado")
+        if (b["tipo_contrato"] or "") != (sp.get("tipo_contrato") or ""):
+            add(prod, P_PRODUCTO, "Tipo de contrato", b["tipo_contrato"], sp.get("tipo_contrato"))
+        if (b["tipo_plan"] or "") != (sp.get("tipo_de_plan") or ""):
+            add(prod, P_PRODUCTO, "Tipo de plan", b["tipo_plan"], sp.get("tipo_de_plan"))
+        be = {(norm(r["op"]), r["rango"].strip()): r["valor"] for r in b["excedentes"]}
+        se = {(norm(r.get("operator_value")), str(r.get("old_range") or "").strip()): f2(r.get("value_ex")) for r in (sp.get("table_exedentes_values") or [])}
+        for k in sorted(set(be) | set(se)):
+            if be.get(k) != se.get(k):
+                add(prod, P_EXCEDENTES, f"Excedente {k[0].title()} {k[1]}", be.get(k, "—"), se.get(k, "—"))
+        bp = {canon_par(r["parentesco"], syn): r["cantidad"] for r in b["parentescos"]}
+        spp = {canon_par(r.get("parentesco"), syn): i2(r.get("cantidad"), 99) for r in (sp.get("parentescos_en_plan") or [])}
+        for k in sorted(set(bp) | set(spp)):
+            if k not in spp:
+                add(prod, P_PARENTESCOS, f"Parentesco {k}", f"Permitido ({bp[k]})", "No configurado")
+            elif k not in bp:
+                add(prod, P_PARENTESCOS, f"Parentesco {k}", "No está en la biblia", f"Configurado ({spp[k]})")
+            elif bp[k] != spp[k]:
+                add(prod, P_PARENTESCOS, f"Cantidad {k}", bp[k], spp[k])
+        bs = {norm(r["especie"]): r["valor"] for r in b["especies"]}
+        ss = {norm(r.get("especies")): f2(r.get("valor")) for r in (sp.get("lista_especies") or [])}
+        for k in sorted(set(bs) | set(ss)):
+            if bs.get(k) != ss.get(k):
+                add(prod, P_ESPECIES, f"Especie {k}", bs.get(k, "—"), ss.get(k, "—"))
+        bv = {serv_key(r["servicio"]): r for r in b["servicios"]}
+        sv = {serv_key(r.get("complementarios")): r for r in (sp.get("servicios_comple") or [])}
+        for k in sorted(set(bv) | set(sv)):
+            x, y = bv.get(k), sv.get(k)
+            name = (x or {}).get("servicio") or (y or {}).get("complementarios")
+            if not y:
+                add(prod, P_SERVICIOS, f"Servicio {name}", f"${x['valor']:,.0f}", "No configurado")
+            elif not x:
+                add(prod, P_SERVICIOS, f"Servicio {name}", "No está en la biblia", f"${f2(y.get('valor')):,.0f}")
+            else:
+                if abs(x["valor"] - f2(y.get("valor"))) >= 1:
+                    add(prod, P_SERVICIOS, f"Valor {name}", f"${x['valor']:,.0f}", f"${f2(y.get('valor')):,.0f}")
+                if x["auto"] != bool(int(y.get("agregar_aut_contrato") or 0)):
+                    add(prod, P_SERVICIOS, f"Automático {name}", "Sí" if x["auto"] else "No", "Sí" if int(y.get("agregar_aut_contrato") or 0) else "No")
+    return out
+
+
+def tramo(dias):
+    if dias is None:
+        return "Sin fecha"
+    if dias <= 7:
+        return "0-7 días"
+    if dias <= 30:
+        return "8-30 días"
+    if dias <= 90:
+        return "31-90 días"
+    if dias <= 365:
+        return "91-365 días"
+    return "Más de 1 año"
+
+
+# ----------------------------------------------------------------- main
+def main():
+    t0 = time.time()
+    today = datetime.date.today()
+    print("[1/6] Leyendo biblia de productos...", flush=True)
+    bib, syn = load_biblia(BIBLIA_PATH)
+    print(f"      {len(bib)} productos en la biblia.", flush=True)
+
+    print("[2/6] Descargando parámetros de productos (Plan) en SFUN...", flush=True)
+    s = make_session()
+    plans = fetch_plans(s)
+    print(f"      {len(plans)} planes.", flush=True)
+
+    F = [["fase_venta", "=", "Pendiente de validación"]]
+    print("[3/6] Descargando contratos iniciales 'Pendiente de validación'...", flush=True)
+    cis = fetch(s, "Contrato inicial", [
+        "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor",
+        "regional", "custom_regional_de_la_venta", "sede", "municipio", "custom_ciudad_de_venta", "titular", "tax_id",
+        "fecha_nacimiento", "valor_total", "valor_adicional_afiliados", "valor_complementarios", "valor_mascotas",
+        "ajuste_total", "ajuste_nagativo", "val_descuento", "cuota_inscripcion", "valor_seguro_contratante",
+        "firmado_en_fisico", "soporte_firma_fisica", "copia_de_contrato", "huella_firma", "fecha_firma_fisica"], F)
+    print(f"      {len(cis):,} contratos.", flush=True)
+
+    print("      Revisando firmas digitales y adjuntos...", flush=True)
+    con_trazo = {r["name"] for r in fetch(s, "Contrato inicial", ["name"], F + [["firma_contratante", "is", "set"]], 5000)}
+    names = [c["name"] for c in cis]
+    FILES = defaultdict(list)
+    for i in range(0, len(names), 300):
+        lote = names[i:i + 300]
+        for fl in fetch(s, "File", ["file_name", "file_url", "attached_to_name", "attached_to_field"],
+                        [["attached_to_doctype", "=", "Contrato inicial"], ["attached_to_name", "in", lote]], 5000):
+            FILES[fl["attached_to_name"]].append(fl)
+    print(f"      Con firma de trazo: {len(con_trazo):,} | Contratos con adjuntos: {len(FILES):,} ({sum(map(len, FILES.values())):,} archivos)", flush=True)
+
+    print("[4/6] Descargando beneficiarios, mascotas y servicios adicionales...", flush=True)
+    B, M, S = defaultdict(list), defaultdict(list), defaultdict(list)
+    for r in fetch(s, "Contrato inicial", ["name", "`tabAfiliado contrato inicial`.rol", "`tabAfiliado contrato inicial`.parentesco",
+                                           "`tabAfiliado contrato inicial`.edad", "`tabAfiliado contrato inicial`.edad_afiliacion",
+                                           "`tabAfiliado contrato inicial`.fecha_nacimiento", "`tabAfiliado contrato inicial`.documento"], F, 5000):
+        if any(r.get(k) is not None for k in ("rol", "parentesco", "edad", "edad_afiliacion", "fecha_nacimiento", "documento")):
+            B[r["name"]].append(r)
+    for r in fetch(s, "Contrato inicial", ["name", "`tabMascotas Contrato`.nombre_mascota", "`tabMascotas Contrato`.edad",
+                                           "`tabMascotas Contrato`.custom_unidad_de_edad", "`tabMascotas Contrato`.especie"], F, 5000):
+        if any(r.get(k) is not None for k in ("nombre_mascota", "edad", "especie")):
+            M[r["name"]].append(r)
+    for r in fetch(s, "Contrato inicial", ["name", "`tabComplementario contrato inicial`.servicio", "`tabComplementario contrato inicial`.valor",
+                                           "`tabComplementario contrato inicial`.grupo_familiar"], F, 5000):
+        if r.get("servicio"):
+            S[r["name"]].append(r)
+    print(f"      Beneficiarios: {sum(map(len, B.values())):,} | Mascotas: {sum(map(len, M.values())):,} | Servicios: {sum(map(len, S.values())):,}", flush=True)
+
+    print("[5/6] Validando contra la biblia y parámetros SFUN...", flush=True)
+    records = []
+    for ci in cis:
+        cid = ci["name"]
+        firma, adj = clasificar_firma(ci, FILES.get(cid, []), cid in con_trazo)
+        motivos, calc = validar(ci, bib, syn, plans, B.get(cid, []), M.get(cid, []), S.get(cid, []), today, firma)
+        fc = pdate(ci.get("creation"))
+        dias = (today - fc).days if fc else None
+        reg = (ci.get("regional") or ci.get("custom_regional_de_la_venta") or "").strip() or "Sin Regional"
+        rec = {
+            "id": cid, "f": str(ci.get("creation") or "")[:10], "dias": dias, "tramo": tramo(dias),
+            "emp": (ci.get("company") or "Sin compañía").strip(), "reg": reg, "sede": (ci.get("sede") or "").strip(),
+            "prod": (ci.get("plan") or "Sin producto").strip(), "vend": (ci.get("vendedor") or "Sin vendedor").strip(),
+            "tipo": ci.get("tipo_transaccion") or "Sin tipo", "canal": (ci.get("canales") or "Sin canal").strip(),
+            "valor": round(f2(ci.get("valor_total"))), "ajuste": round(f2(ci.get("ajuste_total"))),
+            "nb": len(B.get(cid, [])), "nm": len(M.get(cid, [])), "ns": len(S.get(cid, [])),
+            "ok": 0 if motivos else 1, "mot": motivos, "dif": round(calc.get("dif", 0)),
+            "firma": firma, "url": contrato_url(cid), "adj": adj,
+        }
+        if INCLUIR_PERSONALES:
+            rec["tit"] = (ci.get("titular") or "").strip()
+            rec["ced"] = (ci.get("tax_id") or "").strip()
+        records.append(rec)
+
+    tot = len(records)
+    ok = sum(r["ok"] for r in records)
+    print(f"      TOTAL {tot:,} | CUMPLE {ok:,} ({ok/max(tot,1)*100:.1f}%) | NO CUMPLE {tot-ok:,}", flush=True)
+    print("      Firma:", dict(Counter(r["firma"] for r in records).most_common()), flush=True)
+    pc, mc = Counter(), Counter()
+    for r in records:
+        for p in {m["p"] for m in r["mot"]}:
+            pc[p] += 1
+        for m in {(m["p"], m["m"]) for m in r["mot"]}:
+            mc[m] += 1
+    print("      Por política:", dict(pc.most_common()), flush=True)
+    for (p, m), v in mc.most_common(25):
+        print(f"        [{p}] {m}: {v:,}", flush=True)
+
+    print("[6/6] Generando docs/data.js...", flush=True)
+    biblia_out = {k: v for k, v in sorted(bib.items())}
+    sfun_params = {}
+    for k in sorted(set(bib) | {r["prod"] for r in records}):
+        sp = plans.get(k)
+        if not sp:
+            continue
+        sfun_params[k] = {
+            "company": sp.get("company"), "deshabilitado": int(sp.get("deshabilitado") or 0),
+            "tipo_contrato": sp.get("tipo_contrato"), "edad_min": sp.get("edad_min"), "edad_max": sp.get("edad_max"),
+            "afiliados_min": sp.get("afiliados_min"), "afiliados_totales": sp.get("afiliados_totales"),
+            "edad_mascotas": sp.get("edad_mascotas"), "requiere_seguro_vida": sp.get("requiere_seguro_vida"),
+            "canales": [{"canal": c.get("canal"), "ci": int(c.get("tiene_ci") or 0)} for c in (sp.get("canales_plan") or [])],
+            "municipios": len(sp.get("municipios_en_plan") or []),
+        }
+    payload = {
+        "generado": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "fase": "Pendiente de validación", "politicas": POLITICAS, "sfun_url": BASE_URL,
+        "firmas": [FIRMA_DIGITAL_OTP, FIRMA_DIGITAL_TRAZO, FIRMA_FISICA, FIRMA_POR_VERIFICAR, FIRMA_FISICA_SIN_SOPORTE, SIN_FIRMA],
+        "records": records, "biblia": biblia_out, "sfun": sfun_params,
+        "diferencias": diferencias_config(bib, syn, plans),
+    }
+    js = "window.DATA = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    with open(os.path.join(DOCS_DIR, "data.js"), "w", encoding="utf-8") as f:
+        f.write(js)
+    print(f"OK | docs/data.js {len(js)/1048576:.2f} MB | {time.time()-t0:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print(f"[ERROR] {e}", flush=True)
+        sys.exit(1)

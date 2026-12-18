@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Validación de Ventas Pendientes · Jardines del Renacer</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="data.js"></script>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--ok:#16a34a;--okb:#dcfce7;--bad:#dc2626;--badb:#fee2e2;--warn:#d97706;--warnb:#fef3c7;--pri:#1e3a5f;--acc:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;font-family:Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px}
+header{background:var(--pri);color:#fff;padding:14px 22px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header h1{margin:0;font-size:19px}
+header small{opacity:.8}
+nav{display:flex;gap:4px;background:#fff;padding:0 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+nav button{border:0;background:none;padding:12px 14px;font-size:13px;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent;font-weight:600}
+nav button.on{color:var(--pri);border-color:var(--acc)}
+main{padding:16px 22px}
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;background:#fff;padding:12px;border-radius:10px;border:1px solid var(--line);margin-bottom:14px}
+.filters label{font-size:11px;color:var(--mut);font-weight:600;display:block;margin-bottom:2px}
+.filters select,.filters input{width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;font-size:12px;background:#fff}
+.btn{padding:7px 12px;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600}
+.btn.sec{background:#fff;color:var(--acc)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;border-left:5px solid var(--acc)}
+.kpi .v{font-size:26px;font-weight:700}
+.kpi .l{color:var(--mut);font-size:12px;font-weight:600}
+.kpi .s{color:var(--mut);font-size:11px;margin-top:2px}
+.kpi.ok{border-left-color:var(--ok)}.kpi.ok .v{color:var(--ok)}
+.kpi.bad{border-left-color:var(--bad)}.kpi.bad .v{color:var(--bad)}
+.kpi.warn{border-left-color:var(--warn)}.kpi.warn .v{color:var(--warn)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px;margin-bottom:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;overflow:hidden}
+.card h3{margin:0 0 10px;font-size:14px;color:var(--pri)}
+.chart{position:relative;height:300px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{background:#f9fafb;text-align:left;padding:7px 8px;border-bottom:2px solid var(--line);position:sticky;top:0;cursor:pointer;white-space:nowrap;color:#374151}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:hover td{background:#f9fafb}
+.tw{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.b-ok{background:var(--okb);color:var(--ok)}.b-bad{background:var(--badb);color:var(--bad)}.b-warn{background:var(--warnb);color:var(--warn)}
+.b-pol{background:#e0e7ff;color:#3730a3;margin:1px 0}
+.mot{margin:2px 0}.mot b{color:var(--bad)}.mot span{color:var(--mut)}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+.adj a{display:block;white-space:nowrap;font-size:11px}
+.pbar{height:8px;background:var(--okb);border-radius:4px;overflow:hidden;min-width:70px}
+.pbar i{display:block;height:100%;background:var(--bad)}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:8px}
+.hide{display:none}
+.note{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:12px}
+.sub{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.sub button{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:999px;cursor:pointer;font-size:12px}
+.sub button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.click{cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Validación de ventas · Contrato inicial "Pendiente de validación"</h1>
+  <small>Reglas: biblia de productos activos + parámetros del Plan en SFUN · Firma del cliente</small></div>
+  <div><small id="gen"></small></div>
+</header>
+<nav id="tabs">
+  <button data-t="resumen" class="on">Resumen</button>
+  <button data-t="dim">Regional · Producto · Vendedor</button>
+  <button data-t="firma">Firma del cliente</button>
+  <button data-t="detalle">Detalle de contratos</button>
+  <button data-t="biblia">Biblia de productos</button>
+  <button data-t="dif">Biblia vs SFUN</button>
+</nav>
+<main>
+  <div class="filters" id="filters"></div>
+
+  <section id="t-resumen">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card"><h3>Contratos que NO cumplen, por política</h3><div class="chart"><canvas id="cPol"></canvas></div></div>
+      <div class="card"><h3>Firma del cliente</h3><div class="chart"><canvas id="cFirma"></canvas></div></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Principales motivos de rechazo</h3><div class="tw" style="max-height:340px"><table id="tMot"></table></div></div>
+      <div class="card"><h3>Antigüedad del pendiente</h3><div class="chart"><canvas id="cTramo"></canvas></div></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Cumple / No cumple por regional</h3><div class="chart" style="height:360px"><canvas id="cReg"></canvas></div></div>
+      <div class="card"><h3>Cumple / No cumple por producto</h3><div class="chart" style="height:360px"><canvas id="cProd"></canvas></div></div>
+    </div>
+  </section>
+
+  <section id="t-dim" class="hide">
+    <div class="sub" id="dimSub">
+      <button data-d="reg" class="on">Regional</button><button data-d="prod">Producto</button><button data-d="vend">Vendedor</button><button data-d="sede">Sede</button><button data-d="canal">Canal</button><button data-d="tipo">Tipo de venta</button>
+    </div>
+    <div class="note">Haz clic en una fila para filtrar todo el tablero por ese valor.</div>
+    <div class="card"><div class="tw"><table id="tDim"></table></div></div>
+  </section>
+
+  <section id="t-firma" class="hide">
+    <div class="kpis" id="kFirma"></div>
+    <div class="grid">
+      <div class="card"><h3>Firma por regional</h3><div class="chart" style="height:380px"><canvas id="cFirmaReg"></canvas></div></div>
+      <div class="card"><h3>Vendedores con más contratos sin firma</h3><div class="tw" style="max-height:380px"><table id="tFirmaVend"></table></div></div>
+    </div>
+  </section>
+
+  <section id="t-detalle" class="hide">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+      <div id="detCount" style="font-weight:600"></div>
+      <div><button class="btn" id="exp">Exportar a Excel (CSV)</button></div>
+    </div>
+    <div class="card" style="padding:0"><div class="tw" style="max-height:680px"><table id="tDet"></table></div></div>
+    <div class="pager"><button class="btn sec" id="prev">◀</button><span id="pg"></span><button class="btn sec" id="next">▶</button></div>
+  </section>
+
+  <section id="t-biblia" class="hide">
+    <div class="note">Parámetros por producto tomados de la biblia (excedentes, parentescos, especies, servicios adicionales) y del Plan en SFUN (edades, afiliados, canales con cuota inicial).</div>
+    <div class="filters" style="grid-template-columns:300px"><div><label>Producto</label><select id="bibProd"></select></div></div>
+    <div id="bibBody"></div>
+  </section>
+
+  <section id="t-dif" class="hide">
+    <div class="note">Diferencias de configuración: lo que dice la biblia vs lo que tiene SFUN configurado en el Plan. Estas diferencias pueden hacer que SFUN deje pasar (o bloquee) ventas en contra de la política.</div>
+    <div class="card"><div class="tw"><table id="tDif"></table></div></div>
+  </section>
+</main>
+
+<script>
+const D = window.DATA;
+const R = D.records;
+const fmt = n => (n||0).toLocaleString('es-CO');
+const money = n => '$' + Math.round(n||0).toLocaleString('es-CO');
+const pct = (a,b) => b ? (a/b*100).toFixed(1)+'%' : '0%';
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const FIRMA_OK = new Set(['Firma digital OTP','Firma digital (trazo)','Firma física con soporte']);
+const FIRMA_COLORS = {'Firma digital OTP':'#16a34a','Firma digital (trazo)':'#22c55e','Firma física con soporte':'#0ea5e9','Adjunto por verificar (posible firma física)':'#a855f7','Marcado físico SIN soporte':'#f59e0b','SIN firma del cliente':'#dc2626'};
+document.getElementById('gen').textContent = 'Actualizado: ' + D.generado + ' · ' + fmt(R.length) + ' contratos';
+
+// ---------------- filtros
+const FDEF = [
+  ['emp','Compañía'],['reg','Regional'],['prod','Producto'],['vend','Vendedor'],['sede','Sede'],['tipo','Tipo de venta'],
+  ['canal','Canal'],['tramo','Antigüedad'],['estado','Estado'],['firma','Firma del cliente'],['pol','Política de rechazo'],['motivo','Motivo']
+];
+const F = {}; let Q = '';
+function uniq(fn){ const s = new Set(); R.forEach(r => { const v = fn(r); (Array.isArray(v)?v:[v]).forEach(x => x && s.add(x)); }); return [...s].sort((a,b)=>String(a).localeCompare(String(b),'es')); }
+const getters = {
+  estado: r => r.ok ? 'CUMPLE' : 'NO CUMPLE',
+  pol: r => [...new Set(r.mot.map(m => m.p))],
+  motivo: r => [...new Set(r.mot.map(m => m.m))],
+};
+const get = (r,k) => getters[k] ? getters[k](r) : r[k];
+function buildFilters(){
+  const box = document.getElementById('filters');
+  let h = '';
+  FDEF.forEach(([k,l]) => {
+    let opts = uniq(r => get(r,k));
+    if (k==='tramo') opts = ['0-7 días','8-30 días','31-90 días','91-365 días','Más de 1 año','Sin fecha'].filter(x=>opts.includes(x));
+    h += `<div><label>${l}</label><select data-k="${k}"><option value="">Todos</option>${opts.map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
+  });
+  h += `<div><label>Buscar (contrato / vendedor / motivo)</label><input id="q" placeholder="Ej: 01CI-26782"></div>`;
+  h += `<div style="display:flex;align-items:flex-end"><button class="btn sec" id="clr" style="width:100%">Limpiar filtros</button></div>`;
+  box.innerHTML = h;
+  box.querySelectorAll('select').forEach(s => s.onchange = () => { F[s.dataset.k] = s.value; render(); });
+  document.getElementById('q').oninput = e => { Q = e.target.value.trim().toLowerCase(); render(); };
+  document.getElementById('clr').onclick = () => { Object.keys(F).forEach(k=>F[k]=''); Q=''; box.querySelectorAll('select').forEach(s=>s.value=''); document.getElementById('q').value=''; render(); };
+}
+function setFilter(k,v){ F[k]=v; const s = document.querySelector(`#filters select[data-k="${k}"]`); if(s) s.value=v; render(); }
+function filtered(){
+  return R.filter(r => {
+    for (const k in F){ if(!F[k]) continue; const v = get(r,k); if (Array.isArray(v) ? !v.includes(F[k]) : v !== F[k]) return false; }
+    if (Q){ const t = (r.id+' '+r.vend+' '+r.prod+' '+r.reg+' '+r.mot.map(m=>m.m+' '+m.d).join(' ')+' '+(r.tit||'')+' '+(r.ced||'')).toLowerCase(); if(!t.includes(Q)) return false; }
+    return true;
+  });
+}
+
+// ---------------- charts
+const charts = {};
+function chart(id, cfg){ if(charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+const baseOpts = (extra={}) => Object.assign({responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:12,font:{size:11}}}}}, extra);
+
+function stackedByDim(id, rows, key, top=15){
+  const g = {}; rows.forEach(r => { const k = r[key]; g[k] = g[k] || {ok:0,no:0}; r.ok ? g[k].ok++ : g[k].no++; });
+  const ks = Object.keys(g).sort((a,b)=>(g[b].ok+g[b].no)-(g[a].ok+g[a].no)).slice(0,top);
+  chart(id, {type:'bar', data:{labels:ks, datasets:[
+      {label:'Cumple', data:ks.map(k=>g[k].ok), backgroundColor:'#16a34a'},
+      {label:'No cumple', data:ks.map(k=>g[k].no), backgroundColor:'#dc2626'}]},
+    options: baseOpts({indexAxis:'y', scales:{x:{stacked:true},y:{stacked:true,ticks:{font:{size:10}}}},
+      onClick:(e,el)=>{ if(el.length) setFilter(key, ks[el[0].index]); }})});
+}
+
+// ---------------- render
+let page = 0; const PS = 100; let curRows = [];
+function render(){
+  const rows = filtered(); curRows = rows; page = 0;
+  const tot = rows.length, ok = rows.filter(r=>r.ok).length, no = tot-ok;
+  const sinF = rows.filter(r=>!FIRMA_OK.has(r.firma)).length;
+  const difNeg = rows.reduce((a,r)=>a+(r.dif<0?r.dif:0),0), difPos = rows.reduce((a,r)=>a+(r.dif>0?r.dif:0),0);
+  const vn = rows.filter(r=>r.tipo==='Venta Nueva');
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><div class="l">Contratos pendientes</div><div class="v">${fmt(tot)}</div><div class="s">${fmt(vn.length)} venta nueva · ${fmt(tot-vn.length)} otras</div></div>
+    <div class="kpi ok"><div class="l">CUMPLEN</div><div class="v">${fmt(ok)}</div><div class="s">${pct(ok,tot)} del total</div></div>
+    <div class="kpi bad"><div class="l">NO CUMPLEN</div><div class="v">${fmt(no)}</div><div class="s">${pct(no,tot)} del total</div></div>
+    <div class="kpi warn"><div class="l">Sin firma válida del cliente</div><div class="v">${fmt(sinF)}</div><div class="s">${pct(sinF,tot)} del total</div></div>
+    <div class="kpi bad"><div class="l">Cobrado de menos (venta nueva)</div><div class="v">${money(-difNeg)}</div><div class="s">mensual, vs biblia</div></div>
+    <div class="kpi warn"><div class="l">Cobrado de más (venta nueva)</div><div class="v">${money(difPos)}</div><div class="s">mensual, vs biblia</div></div>`;
+
+  // políticas
+  const pc = {}; D.politicas.forEach(p=>pc[p]=0);
+  rows.forEach(r => new Set(r.mot.map(m=>m.p)).forEach(p => pc[p]=(pc[p]||0)+1));
+  const pk = Object.keys(pc).sort((a,b)=>pc[b]-pc[a]);
+  chart('cPol',{type:'bar',data:{labels:pk,datasets:[{label:'Contratos',data:pk.map(k=>pc[k]),backgroundColor:'#dc2626'}]},
+    options:baseOpts({indexAxis:'y',plugins:{legend:{display:false}},onClick:(e,el)=>{if(el.length) setFilter('pol',pk[el[0].index]);}})});
+
+  // firma
+  const fc = {}; D.firmas.forEach(f=>fc[f]=0); rows.forEach(r=>fc[r.firma]=(fc[r.firma]||0)+1);
+  const fk = D.firmas.filter(f=>fc[f]);
+  chart('cFirma',{type:'doughnut',data:{labels:fk,datasets:[{data:fk.map(k=>fc[k]),backgroundColor:fk.map(k=>FIRMA_COLORS[k])}]},
+    options:baseOpts({plugins:{legend:{position:'right'}},onClick:(e,el)=>{if(el.length) setFilter('firma',fk[el[0].index]);}})});
+
+  // motivos
+  const mc = {}; rows.forEach(r => { const seen=new Set(); r.mot.forEach(m => { const k=m.p+'||'+m.m; if(!seen.has(k)){seen.add(k); mc[k]=(mc[k]||0)+1;} }); });
+  const mk = Object.keys(mc).sort((a,b)=>mc[b]-mc[a]);
+  document.getElementById('tMot').innerHTML = '<tr><th>Política</th><th>Motivo</th><th class="num">Contratos</th><th class="num">% pendientes</th></tr>' +
+    mk.map(k => { const [p,m]=k.split('||'); return `<tr class="click" data-m="${esc(m)}"><td><span class="badge b-pol">${esc(p)}</span></td><td>${esc(m)}</td><td class="num">${fmt(mc[k])}</td><td class="num">${pct(mc[k],tot)}</td></tr>`; }).join('');
+  document.querySelectorAll('#tMot tr.click').forEach(tr => tr.onclick = () => setFilter('motivo', tr.dataset.m));
+
+  // tramo
+  const TR = ['0-7 días','8-30 días','31-90 días','91-365 días','Más de 1 año','Sin fecha'];
+  const tg = {}; TR.forEach(t=>tg[t]={ok:0,no:0}); rows.forEach(r=>{ r.ok?tg[r.tramo].ok++:tg[r.tramo].no++; });
+  const tk = TR.filter(t=>tg[t].ok+tg[t].no);
+  chart('cTramo',{type:'bar',data:{labels:tk,datasets:[{label:'Cumple',data:tk.map(t=>tg[t].ok),backgroundColor:'#16a34a'},{label:'No cumple',data:tk.map(t=>tg[t].no),backgroundColor:'#dc2626'}]},
+    options:baseOpts({scales:{x:{stacked:true},y:{stacked:true}},onClick:(e,el)=>{if(el.length) setFilter('tramo',tk[el[0].index]);}})});
+
+  stackedByDim('cReg', rows, 'reg');
+  stackedByDim('cProd', rows, 'prod');
+  renderDim(); renderFirma(); renderDet();
+}
+
+// ---------------- dimensiones
+let dimKey = 'reg', dimSort = ['tot',-1];
+function aggregate(rows, key){
+  const g = {};
+  rows.forEach(r => {
+    const k = r[key]; const o = g[k] = g[k] || {k, tot:0, ok:0, no:0, sinf:0, dneg:0, dpos:0, mot:{}};
+    o.tot++; r.ok ? o.ok++ : o.no++; if(!FIRMA_OK.has(r.firma)) o.sinf++;
+    if (r.dif<0) o.dneg += r.dif; else o.dpos += r.dif;
+    new Set(r.mot.map(m=>m.m)).forEach(m => o.mot[m]=(o.mot[m]||0)+1);
+  });
+  return Object.values(g).map(o => { const top = Object.entries(o.mot).sort((a,b)=>b[1]-a[1])[0]; o.top = top ? `${top[0]} (${top[1]})` : '—'; o.pno = o.tot ? o.no/o.tot : 0; return o; });
+}
+function renderDim(){
+  const data = aggregate(curRows, dimKey);
+  const [sk, sd] = dimSort;
+  data.sort((a,b) => (typeof a[sk]==='string' ? a[sk].localeCompare(b[sk],'es') : a[sk]-b[sk]) * sd);
+  const label = {reg:'Regional',prod:'Producto',vend:'Vendedor',sede:'Sede',canal:'Canal',tipo:'Tipo de venta'}[dimKey];
+  const cols = [['k',label],['tot','Total'],['ok','Cumplen'],['no','No cumplen'],['pno','% No cumple'],['sinf','Sin firma'],['dneg','Cobrado de menos'],['dpos','Cobrado de más'],['top','Motivo principal']];
+  document.getElementById('tDim').innerHTML = '<tr>' + cols.map(([c,l])=>`<th data-s="${c}" class="${['k','top'].includes(c)?'':'num'}">${l}${sk===c?(sd>0?' ▲':' ▼'):''}</th>`).join('') + '</tr>' +
+    data.map(o => `<tr class="click" data-v="${esc(o.k)}"><td><b>${esc(o.k)}</b></td><td class="num">${fmt(o.tot)}</td><td class="num" style="color:var(--ok)">${fmt(o.ok)}</td>
+      <td class="num" style="color:var(--bad)">${fmt(o.no)}</td><td class="num"><div style="display:flex;gap:6px;align-items:center;justify-content:flex-end">${(o.pno*100).toFixed(1)}%<div class="pbar"><i style="width:${o.pno*100}%"></i></div></div></td>
+      <td class="num">${fmt(o.sinf)}</td><td class="num">${money(-o.dneg)}</td><td class="num">${money(o.dpos)}</td><td>${esc(o.top)}</td></tr>`).join('');
+  document.querySelectorAll('#tDim th').forEach(th => th.onclick = () => { const c = th.dataset.s; dimSort = [c, dimSort[0]===c ? -dimSort[1] : -1]; renderDim(); });
+  document.querySelectorAll('#tDim tr.click').forEach(tr => tr.onclick = () => setFilter(dimKey, tr.dataset.v));
+}
+document.querySelectorAll('#dimSub button').forEach(b => b.onclick = () => { document.querySelectorAll('#dimSub button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); dimKey = b.dataset.d; renderDim(); });
+
+// ---------------- firma
+function renderFirma(){
+  const rows = curRows, tot = rows.length;
+  const c = {}; D.firmas.forEach(f=>c[f]=0); rows.forEach(r=>c[r.firma]++);
+  document.getElementById('kFirma').innerHTML = D.firmas.map(f => `<div class="kpi click ${FIRMA_OK.has(f)?'ok':(f.startsWith('SIN')?'bad':'warn')}" data-f="${esc(f)}"><div class="l">${esc(f)}</div><div class="v">${fmt(c[f])}</div><div class="s">${pct(c[f],tot)}</div></div>`).join('');
+  document.querySelectorAll('#kFirma .kpi').forEach(k => k.onclick = () => setFilter('firma', k.dataset.f));
+  const g = {}; rows.forEach(r => { g[r.reg] = g[r.reg] || {}; g[r.reg][r.firma] = (g[r.reg][r.firma]||0)+1; });
+  const ks = Object.keys(g).sort((a,b)=>Object.values(g[b]).reduce((x,y)=>x+y,0)-Object.values(g[a]).reduce((x,y)=>x+y,0)).slice(0,18);
+  chart('cFirmaReg',{type:'bar',data:{labels:ks,datasets:D.firmas.map(f=>({label:f,data:ks.map(k=>g[k][f]||0),backgroundColor:FIRMA_COLORS[f]}))},
+    options:baseOpts({indexAxis:'y',scales:{x:{stacked:true},y:{stacked:true,ticks:{font:{size:10}}}},onClick:(e,el)=>{if(el.length) setFilter('reg',ks[el[0].index]);}})});
+  const v = {}; rows.forEach(r => { const o = v[r.vend] = v[r.vend] || {tot:0,sin:0,reg:r.reg}; o.tot++; if(!FIRMA_OK.has(r.firma)) o.sin++; });
+  const vk = Object.keys(v).filter(k=>v[k].sin).sort((a,b)=>v[b].sin-v[a].sin).slice(0,60);
+  document.getElementById('tFirmaVend').innerHTML = '<tr><th>Vendedor</th><th>Regional</th><th class="num">Contratos</th><th class="num">Sin firma</th><th class="num">%</th></tr>' +
+    vk.map(k=>`<tr class="click" data-v="${esc(k)}"><td>${esc(k)}</td><td>${esc(v[k].reg)}</td><td class="num">${fmt(v[k].tot)}</td><td class="num" style="color:var(--bad)">${fmt(v[k].sin)}</td><td class="num">${pct(v[k].sin,v[k].tot)}</td></tr>`).join('');
+  document.querySelectorAll('#tFirmaVend tr.click').forEach(tr => tr.onclick = () => setFilter('vend', tr.dataset.v));
+}
+
+// ---------------- detalle
+const hasPers = R.length && R[0].tit !== undefined;
+function firmaBadge(f){ return `<span class="badge ${FIRMA_OK.has(f)?'b-ok':(f.startsWith('SIN')?'b-bad':'b-warn')}">${esc(f)}</span>`; }
+function renderDet(){
+  const rows = curRows, n = rows.length, pages = Math.max(1, Math.ceil(n/PS));
+  if (page >= pages) page = pages-1;
+  const sl = rows.slice(page*PS, page*PS+PS);
+  document.getElementById('detCount').textContent = `${fmt(n)} contratos (${fmt(rows.filter(r=>r.ok).length)} cumplen · ${fmt(rows.filter(r=>!r.ok).length)} no cumplen)`;
+  document.getElementById('pg').textContent = `Página ${page+1} de ${pages}`;
+  document.getElementById('tDet').innerHTML = `<tr><th>Contrato</th><th>Estado</th><th>Política y motivo (por qué no cumple)</th><th>Firma del cliente</th><th>Adjuntos</th><th>Fecha</th><th class="num">Días</th><th>Regional</th><th>Producto</th><th>Vendedor</th><th>Tipo</th><th>Canal</th>${hasPers?'<th>Titular</th><th>Cédula</th>':''}<th class="num">Valor</th><th class="num">Benef.</th></tr>` +
+    sl.map(r => `<tr>
+      <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.id)}</b></a></td>
+      <td>${r.ok?'<span class="badge b-ok">CUMPLE</span>':'<span class="badge b-bad">NO CUMPLE</span>'}</td>
+      <td style="min-width:320px">${r.ok?'<span style="color:var(--ok)">Cumple</span>':r.mot.map(m=>`<div class="mot"><span class="badge b-pol">${esc(m.p)}</span> <b>${esc(m.m)}</b><br><span>${esc(m.d)}</span></div>`).join('')}</td>
+      <td>${firmaBadge(r.firma)}</td>
+      <td class="adj">${r.adj.length?r.adj.map(a=>`<a href="${esc(a.u)}" target="_blank" rel="noopener" title="${esc(a.n)}">📎 ${esc(a.t)}</a>`).join(''):'<span style="color:var(--mut)">Sin adjuntos</span>'}</td>
+      <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td>${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
+      ${hasPers?`<td>${esc(r.tit)}</td><td>${esc(r.ced)}</td>`:''}
+      <td class="num">${money(r.valor)}</td><td class="num">${r.nb}</td></tr>`).join('');
+}
+document.getElementById('prev').onclick = () => { if(page>0){page--; renderDet();} };
+document.getElementById('next').onclick = () => { if((page+1)*PS < curRows.length){page++; renderDet();} };
+document.getElementById('exp').onclick = () => {
+  const head = ['Contrato','Link SFUN','Estado','Políticas','Motivos','Detalle','Firma del cliente','Link contrato firmado / adjuntos','Fecha','Días','Compañía','Regional','Sede','Producto','Vendedor','Tipo','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor','Beneficiarios','Mascotas','Diferencia liquidación']);
+  const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
+  const lines = [head.map(q).join(';')];
+  curRows.forEach(r => lines.push([r.id, r.url, r.ok?'CUMPLE':'NO CUMPLE', r.ok?'':[...new Set(r.mot.map(m=>m.p))].join(' | '), r.ok?'Cumple':r.mot.map(m=>m.m).join(' | '), r.mot.map(m=>m.d).join(' | '),
+    r.firma, r.adj.map(a=>a.t+': '+a.u).join(' | '), r.f, r.dias, r.emp, r.reg, r.sede, r.prod, r.vend, r.tipo, r.canal].concat(hasPers?[r.tit,r.ced]:[]).concat([r.valor, r.nb, r.nm, r.dif]).map(q).join(';')));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'validacion_ventas_pendientes.csv'; a.click();
+};
+
+// ---------------- biblia
+function renderBiblia(){
+  const sel = document.getElementById('bibProd');
+  const prods = Object.keys(D.biblia);
+  sel.innerHTML = prods.map(p=>`<option>${esc(p)}</option>`).join('');
+  const show = () => {
+    const p = sel.value, b = D.biblia[p], s = D.sfun[p] || {};
+    const tbl = (h, rows) => `<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.length?rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${h.length}" style="color:var(--mut)">Sin filas</td></tr>`}</table>`;
+    document.getElementById('bibBody').innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>Producto</h3>${tbl(['Parámetro','Valor'],[
+          ['Tipo de plan', b.tipo_plan],['Tipo de contrato (biblia)', b.tipo_contrato],['Compañía (SFUN)', s.company||'—'],['Estado en SFUN', s.deshabilitado?'Deshabilitado':'Activo'],
+          ['Edad titular (SFUN)', `${s.edad_min??'—'} a ${s.edad_max??'—'} años`],['Afiliados mínimos / totales (SFUN)', `${s.afiliados_min??'—'} / ${s.afiliados_totales??'—'}`],
+          ['Edad máxima mascota (SFUN)', s.edad_mascotas??'—'],['Exige seguro de vida (SFUN)', s.requiere_seguro_vida?'Sí':'No'],['Municipios restringidos (SFUN)', s.municipios||'Todos'],
+          ['Canales (SFUN)', (s.canales||[]).map(c=>c.canal+(c.ci?' (exige cuota inicial)':'')).join(', ')||'—']])}</div>
+        <div class="card"><h3>Excedentes por edad</h3>${tbl(['Condición','Edad / rango','Valor excedente'], b.excedentes.map(e=>[e.op,e.rango,money(e.valor)]))}
+          <h3 style="margin-top:14px">Especies</h3>${tbl(['Especie','Valor'], b.especies.map(e=>[e.especie,money(e.valor)]))}</div>
+      </div>
+      <div class="grid">
+        <div class="card"><h3>Servicios adicionales</h3><div class="tw" style="max-height:420px">${tbl(['Servicio','Valor','Básico','Automático (obligatorio)'], b.servicios.map(x=>[x.servicio,money(x.valor),x.basico?'Sí':'No',x.auto?'Sí':'No']))}</div></div>
+        <div class="card"><h3>Parentescos permitidos</h3><div class="tw" style="max-height:420px">${tbl(['Parentesco','Cantidad','Edad mín.','Edad máx.'], b.parentescos.map(x=>[x.parentesco,x.cantidad,x.edad_min||'—',x.edad_max||'—']))}</div></div>
+      </div>`;
+  };
+  sel.onchange = show; show();
+}
+function renderDif(){
+  const d = D.diferencias;
+  document.getElementById('tDif').innerHTML = '<tr><th>Producto</th><th>Política</th><th>Campo</th><th>Biblia</th><th>SFUN</th></tr>' +
+    (d.length ? d.map(x=>`<tr><td><b>${esc(x.producto)}</b></td><td><span class="badge b-pol">${esc(x.politica)}</span></td><td>${esc(x.campo)}</td><td>${esc(x.biblia)}</td><td style="color:var(--bad)">${esc(x.sfun)}</td></tr>`).join('') : '<tr><td colspan="5">Sin diferencias</td></tr>');
+}
+
+// ---------------- tabs
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  document.querySelectorAll('main > section').forEach(s=>s.classList.add('hide'));
+  document.getElementById('t-'+b.dataset.t).classList.remove('hide');
+  document.getElementById('filters').style.display = ['biblia','dif'].includes(b.dataset.t) ? 'none' : '';
+  Object.values(charts).forEach(c=>c.resize());
+});
+buildFilters(); render(); renderBiblia(); renderDif();
+</script>
+</body>
+</html>
