@@ -850,7 +850,14 @@ def main():
     print(f"      {len(plans)} planes.", flush=True)
 
     F = [["fase_venta", "=", "Pendiente de validación"]]
-    print("[3/6] Descargando contratos iniciales 'Pendiente de validación'...", flush=True)
+    f_desde = (CFG.get("fecha_desde") or "").strip()
+    f_hasta = (CFG.get("fecha_hasta") or "").strip()
+    if f_desde:
+        F.append(["creation", ">=", f"{f_desde} 00:00:00"])
+    if f_hasta:
+        F.append(["creation", "<=", f"{f_hasta} 23:59:59"])
+    rango_txt = f" ({f_desde or '...'} a {f_hasta or '...'})" if (f_desde or f_hasta) else ""
+    print(f"[3/6] Descargando contratos iniciales 'Pendiente de validación'{rango_txt}...", flush=True)
     cis = fetch(s, "Contrato inicial", [
         "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor", "contrato",
         "regional", "custom_regional_de_la_venta", "sede", "municipio", "custom_ciudad_de_venta", "titular", "tax_id", "phone", "address_display", "contratante_display",
