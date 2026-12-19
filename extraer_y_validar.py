@@ -712,11 +712,20 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     vm_ci = f2(ci.get("valor_mensual"))
     vm_plan = f2(sp.get("valor_mensual"))
 
-    base_esp = (vm_ci or vm_plan) if (vm_ci > 0 or (es_masc_plan and vm_plan > 0)) else 0.0
-    exc_e = exc_esperado if (exc_rows and nb and not es_masc_plan) else v_exc
+    if es_masc_plan and vm_plan > 0:
+        n_m = max(len(mascotas), 1)
+        cant_incl = i2(sp.get("cantidad_mascotas"), 1) or 1
+        desc_pet = f2(sp.get("percent_discount_pet"))
+        base_esp = vm_plan + max(0, n_m - cant_incl) * vm_plan * (1.0 - desc_pet / 100.0)
+    elif vm_ci > 0 or vm_plan > 0:
+        base_esp = vm_ci if vm_ci > 0 else vm_plan
+    else:
+        base_esp = 0.0
+
+    exc_e = exc_esperado if (exc_rows and nb and not es_masc_plan) else (0.0 if es_masc_plan else v_exc)
     comp_e = comp_esperado if (serv_rows and servs and not es_masc_plan) else v_comp
-    masc_e = masc_esperado if (mascotas and esp_rows and not es_masc_plan) else (0.0 if base_esp > 0 else v_masc)
-    val_esp = max(0.0, base_esp + exc_e + comp_e + masc_e + v_seg + v_aj - v_aj_neg - v_desc)
+    masc_e = masc_esperado if (mascotas and esp_rows and not (es_masc_plan and vm_plan > 0)) else (0.0 if base_esp > 0 else v_masc)
+    val_esp = max(0.0, base_esp + exc_e + comp_e + masc_e + v_seg - v_desc)
 
     dparts = []
     if base_esp:
@@ -729,47 +738,29 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
         dparts.append(f"Masc:${masc_e:,.0f}")
     if v_seg:
         dparts.append(f"Seg:${v_seg:,.0f}")
-    if v_aj:
-        dparts.append(f"Aj:${v_aj:,.0f}")
-    if v_aj_neg:
-        dparts.append(f"AjNeg:-${v_aj_neg:,.0f}")
     if v_desc:
         dparts.append(f"Desc:-${v_desc:,.0f}")
+    desg_txt = " + ".join(dparts) if dparts else "—"
 
+    dif_total = (v_tot - val_esp) if (venta_nueva and v_tot > 0 and abs(v_tot - val_esp) >= TOL) else 0.0
     calc = {
         "exc_esp": exc_e, "exc_sfun": v_exc, "comp_esp": comp_e, "comp_sfun": v_comp,
         "masc_esp": masc_e, "masc_sfun": v_masc, "val_esp": val_esp,
-        "desglose": " + ".join(dparts) if dparts else "—", "dif": 0.0,
+        "desglose": desg_txt, "dif": dif_total,
     }
 
     if venta_nueva:
-        dif_total = 0.0
-        if exc_rows and nb and not es_masc_plan and abs(v_exc - exc_esperado) >= TOL:
-            d = v_exc - exc_esperado
-            dif_total += d
-            fail(P_LIQUIDACION, "Excedentes mal liquidados" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
-                 f"SFUN ${v_exc:,.0f} vs plan ${exc_esperado:,.0f} (diferencia ${d:,.0f}).")
-        if serv_rows and servs and not es_masc_plan and abs(v_comp - comp_esperado) >= TOL:
-            d = v_comp - comp_esperado
-            dif_total += d
-            fail(P_LIQUIDACION, "Servicios mal liquidados" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
-                 f"SFUN ${v_comp:,.0f} vs plan ${comp_esperado:,.0f} (diferencia ${d:,.0f}).")
-        if mascotas and esp_rows and not es_masc_plan and abs(v_masc - masc_esperado) >= TOL:
-            d = v_masc - masc_esperado
-            dif_total += d
-            fail(P_LIQUIDACION, "Mascotas mal liquidadas" + (" (cobro de menos)" if d < 0 else " (cobro de más)"),
-                 f"SFUN ${v_masc:,.0f} vs plan ${masc_esperado:,.0f} (diferencia ${d:,.0f}).")
-        if vm_plan > 0 and v_tot > 0:
-            desc_max = max(f2(sp.get("porcentaje")), f2(sp.get("percent_discount_pet")))
-            min_ok = vm_plan * (1.0 - desc_max / 100.0) - TOL
-            if v_tot < min_ok:
-                d = v_tot - vm_plan
-                dif_total += d
-                fail(P_LIQUIDACION, "Valor inferior a la tarifa base del producto",
-                     f"Total ${v_tot:,.0f} menor que tarifa base ${vm_plan:,.0f} (desc. máx {desc_max:g}%).")
         if v_tot <= 0:
             fail(P_LIQUIDACION, "Valor total en $0", "El contrato tiene valor total $0.")
-        calc["dif"] = dif_total
+        elif abs(v_tot - val_esp) >= TOL:
+            d = v_tot - val_esp
+            etq = " (cobro de menos)" if d < 0 else " (cobro de más)"
+            aj_txt = f" | Ajuste SFUN: ${v_aj:,.0f}" if v_aj else ""
+            fail(
+                P_LIQUIDACION,
+                "Valor total mal liquidado" + etq,
+                f"Valor total SFUN ${v_tot:,.0f} vs esperado ${val_esp:,.0f} (diferencia {d:+,.0f}). [{desg_txt}{aj_txt}]",
+            )
 
     # ---------------- PARÁMETROS SFUN
     canales = {(c.get("canal") or "").strip(): int(c.get("tiene_ci") or 0) for c in (sp.get("canales_plan") or []) if c.get("canal")}
