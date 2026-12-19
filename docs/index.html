@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Validación de Ventas Pendientes · Jardines del Renacer</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="data.js"></script>
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--ok:#16a34a;--okb:#dcfce7;--bad:#dc2626;--badb:#fee2e2;--warn:#d97706;--warnb:#fef3c7;--pri:#1e3a5f;--acc:#2563eb}
@@ -22,6 +23,9 @@ main{padding:16px 22px}
 .filters select,.filters input{width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;font-size:12px;background:#fff}
 .btn{padding:7px 12px;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600}
 .btn.sec{background:#fff;color:var(--acc)}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.dlbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
 .kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;border-left:5px solid var(--acc)}
 .kpi .v{font-size:26px;font-weight:700}
@@ -61,7 +65,14 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
 <header>
   <div><h1>Validación de ventas · Contrato inicial "Pendiente de validación"</h1>
   <small>Reglas: biblia de productos activos + parámetros del Plan en SFUN · Firma del cliente</small></div>
-  <div><small id="gen"></small></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+    <small id="gen"></small>
+    <div class="dlbar">
+      <button class="btn ok" id="dlOk">⬇ Cumple (.xlsx)</button>
+      <button class="btn bad" id="dlNo">⬇ No cumple (.xlsx)</button>
+      <button class="btn sec" id="dlAll">⬇ Todo (.xlsx)</button>
+    </div>
+  </div>
 </header>
 <nav id="tabs">
   <button data-t="resumen" class="on">Resumen</button>
@@ -199,6 +210,9 @@ let page = 0; const PS = 100; let curRows = [];
 function render(){
   const rows = filtered(); curRows = rows; page = 0;
   const tot = rows.length, ok = rows.filter(r=>r.ok).length, no = tot-ok;
+  document.getElementById('dlOk').textContent = `⬇ Cumple (${fmt(ok)})`;
+  document.getElementById('dlNo').textContent = `⬇ No cumple (${fmt(no)})`;
+  document.getElementById('dlAll').textContent = `⬇ Todo (${fmt(tot)})`;
   const sinF = rows.filter(r=>!FIRMA_OK.has(r.firma)).length;
   const difNeg = rows.reduce((a,r)=>a+(r.dif<0?r.dif:0),0), difPos = rows.reduce((a,r)=>a+(r.dif>0?r.dif:0),0);
   const vn = rows.filter(r=>r.tipo==='Venta Nueva');
@@ -308,15 +322,55 @@ function renderDet(){
 }
 document.getElementById('prev').onclick = () => { if(page>0){page--; renderDet();} };
 document.getElementById('next').onclick = () => { if((page+1)*PS < curRows.length){page++; renderDet();} };
-document.getElementById('exp').onclick = () => {
-  const head = ['Contrato','Link SFUN','Estado','Políticas','Motivos','Detalle','Firma del cliente','Link contrato firmado / adjuntos','Fecha','Días','Compañía','Regional','Sede','Producto','Vendedor','Tipo','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor SFUN','Valor esperado','Diferencia liquidación','Desglose esperado','Beneficiarios','Mascotas']);
-  const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
-  const lines = [head.map(q).join(';')];
-  curRows.forEach(r => lines.push([r.id, r.url, r.ok?'CUMPLE':'NO CUMPLE', r.ok?'':[...new Set(r.mot.map(m=>m.p))].join(' | '), r.ok?'Cumple':r.mot.map(m=>m.m).join(' | '), r.mot.map(m=>m.d).join(' | '),
-    r.firma, r.adj.map(a=>a.t+': '+a.u).join(' | '), r.f, r.dias, r.emp, r.reg, r.sede, r.prod, r.vend, r.tipo, r.canal].concat(hasPers?[r.tit,r.ced]:[]).concat([r.valor, r.val_esp, r.dif, r.desg, r.nb, r.nm]).map(q).join(';')));
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'validacion_ventas_pendientes.csv'; a.click();
-};
+function toExcelRows(rows){
+  const head = ['Contrato','Estado','Políticas de rechazo','Motivos','Detalle (por qué no cumple)','Firma del cliente','Adjuntos (links)','Fecha','Días','Antigüedad','Compañía','Regional','Sede','Producto','Parámetros producto','Vendedor','Tipo de venta','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor SFUN','Valor esperado','Diferencia liquidación','Desglose esperado','Beneficiarios','Mascotas','Servicios','Link SFUN']);
+  const out = [head];
+  rows.forEach(r => out.push([
+    r.id, r.ok?'CUMPLE':'NO CUMPLE',
+    r.ok?'':[...new Set(r.mot.map(m=>m.p))].join(' | '),
+    r.ok?'Cumple':r.mot.map(m=>m.m).join(' | '),
+    r.ok?'':r.mot.map(m=>m.d).join(' | '),
+    r.firma, (r.adj||[]).map(a=>a.t+': '+a.u).join(' | '),
+    r.f, r.dias, r.tramo, r.emp, r.reg, r.sede, r.prod,
+    (D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'',
+    r.vend, r.tipo, r.canal
+  ].concat(hasPers?[r.tit,r.ced]:[]).concat([r.valor, r.val_esp, r.dif, r.desg||'', r.nb, r.nm, r.ns, r.url])));
+  return out;
+}
+function dimExcelRows(rows, key, label){
+  const data = aggregate(rows, key).sort((a,b)=>b.no-a.no || b.tot-a.tot);
+  return [[label,'Total','Cumplen','No cumplen','% No cumple','Sin firma','Cobrado de menos','Cobrado de más','Motivo principal']]
+    .concat(data.map(o=>[o.k, o.tot, o.ok, o.no, Number((o.pno*100).toFixed(1)), o.sinf, -o.dneg, o.dpos, o.top]));
+}
+function downloadExcel(mode){
+  const stamp = (D.generado||'').slice(0,10) || 'hoy';
+  const okRows = curRows.filter(r=>r.ok);
+  const noRows = curRows.filter(r=>!r.ok);
+  const target = mode==='ok' ? okRows : (mode==='no' ? noRows : curRows);
+  const fname = mode==='ok' ? `Ventas_CUMPLE_${stamp}` : (mode==='no' ? `Ventas_NO_CUMPLE_${stamp}` : `Validacion_Ventas_Completa_${stamp}`);
+  if (typeof XLSX !== 'undefined'){
+    const wb = XLSX.utils.book_new();
+    if (mode==='all'){
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(toExcelRows(noRows)), 'NO CUMPLEN');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(toExcelRows(okRows)), 'CUMPLEN');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'reg','Regional')), 'Por Regional');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'prod','Producto')), 'Por Producto');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'vend','Vendedor')), 'Por Vendedor');
+    } else {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(toExcelRows(target)), mode==='ok'?'CUMPLEN':'NO CUMPLEN');
+    }
+    XLSX.writeFile(wb, fname + '.xlsx');
+  } else {
+    const aoa = toExcelRows(target);
+    const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
+    const blob = new Blob(['\ufeff' + aoa.map(r=>r.map(q).join(';')).join('\r\n')], {type:'text/csv;charset=utf-8'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname + '.csv'; a.click();
+  }
+}
+document.getElementById('dlOk').onclick = () => downloadExcel('ok');
+document.getElementById('dlNo').onclick = () => downloadExcel('no');
+document.getElementById('dlAll').onclick = () => downloadExcel('all');
+document.getElementById('exp').onclick = () => downloadExcel('all');
 
 // ---------------- parametros productos (todos los planes de SFUN)
 function renderBiblia(){
