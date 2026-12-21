@@ -936,7 +936,7 @@ def main():
     plans = fetch_plans(s)
     print(f"      {len(plans)} planes.", flush=True)
 
-    F = [["fase_venta", "=", "Pendiente de validación"]]
+    F = [["fase_venta", "=", "Pendiente de validación"], ["docstatus", "=", 0]]
     if f_desde:
         F.append(["creation", ">=", f"{f_desde} 00:00:00"])
     if f_hasta:
