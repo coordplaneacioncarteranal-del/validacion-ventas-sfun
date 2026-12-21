@@ -59,6 +59,20 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
 .sub button{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:999px;cursor:pointer;font-size:12px}
 .sub button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .click{cursor:pointer}
+.ms{position:relative}
+.ms-btn{width:100%;padding:6px 24px 6px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px;background:#fff;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;color:var(--ink)}
+.ms-btn::after{content:'▾';position:absolute;right:8px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:11px}
+.ms-btn.active{border-color:var(--acc);background:#eff6ff;color:var(--pri);font-weight:600}
+.ms-pop{display:none;position:absolute;top:calc(100% + 3px);left:0;min-width:230px;max-width:340px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.14);z-index:30;padding:6px}
+.ms.open .ms-pop{display:block}
+.ms-search{width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:5px;font-size:11px;margin-bottom:5px}
+.ms-acts{display:flex;justify-content:space-between;gap:6px;margin-bottom:5px;font-size:11px}
+.ms-acts button{border:0;background:none;color:var(--acc);cursor:pointer;padding:2px 4px;font-weight:600}
+.ms-acts button:hover{text-decoration:underline}
+.ms-list{max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.ms-item{display:flex;align-items:center;gap:6px;padding:4px 5px;border-radius:4px;cursor:pointer;font-size:12px;font-weight:400;color:var(--ink);margin:0}
+.ms-item:hover{background:#f1f5f9}
+.ms-item input{width:auto;margin:0;cursor:pointer}
 </style>
 </head>
 <body>
@@ -103,7 +117,7 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
 
   <section id="t-dim" class="hide">
     <div class="sub" id="dimSub">
-      <button data-d="reg" class="on">Regional</button><button data-d="prod">Producto</button><button data-d="vend">Vendedor</button><button data-d="sede">Sede</button><button data-d="canal">Canal</button><button data-d="tipo">Tipo de venta</button>
+      <button data-d="reg" class="on">Regional</button><button data-d="prod">Producto</button><button data-d="jefe">Jefe inmediato</button><button data-d="vend">Vendedor</button><button data-d="sede">Sede</button><button data-d="canal">Canal</button><button data-d="tipo">Tipo de venta</button>
     </div>
     <div class="note">Haz clic en una fila para filtrar todo el tablero por ese valor.</div>
     <div class="card"><div class="tw"><table id="tDim"></table></div></div>
@@ -153,9 +167,9 @@ const FIRMA_OK = new Set(['Firma digital OTP','Firma digital (trazo)','Firma fí
 const FIRMA_COLORS = {'Firma digital OTP':'#16a34a','Firma digital (trazo)':'#22c55e','Firma física con soporte':'#0ea5e9','Firma física verificada':'#0284c7','Adjunto por verificar (posible firma física)':'#a855f7','Marcado físico SIN soporte':'#f59e0b','Adjunto SIN firma del cliente':'#ea580c','Adjunto no es contrato':'#b91c1c','SIN firma del cliente':'#dc2626'};
 document.getElementById('gen').textContent = 'Actualizado: ' + D.generado + ' · ' + fmt(R.length) + ' contratos';
 
-// ---------------- filtros
+// ---------------- filtros (multi-select checklist)
 const FDEF = [
-  ['emp','Compañía'],['reg','Regional'],['prod','Producto'],['vend','Vendedor'],['sede','Sede'],['tipo','Tipo de venta'],
+  ['emp','Compañía'],['reg','Regional'],['prod','Producto'],['jefe','Jefe inmediato'],['vend','Vendedor'],['sede','Sede'],['tipo','Tipo de venta'],
   ['canal','Canal'],['tramo','Antigüedad'],['estado','Estado'],['firma','Firma del cliente'],['pol','Política de rechazo'],['motivo','Motivo']
 ];
 const F = {}; let Q = ''; let FDESDE = ''; let FHASTA = '';
@@ -165,33 +179,101 @@ const getters = {
   pol: r => [...new Set(r.mot.map(m => m.p))],
   motivo: r => [...new Set(r.mot.map(m => m.m))],
 };
-const get = (r,k) => getters[k] ? getters[k](r) : r[k];
+const get = (r,k) => getters[k] ? getters[k](r) : (r[k] ?? '');
+function updateMsLabel(k){
+  const el = document.querySelector(`.ms[data-k="${k}"]`);
+  if (!el) return;
+  const sel = F[k];
+  const btn = el.querySelector('.ms-btn');
+  if (!sel || !sel.size){ btn.textContent = 'Todos'; btn.classList.remove('active'); }
+  else if (sel.size === 1){ btn.textContent = [...sel][0]; btn.classList.add('active'); }
+  else { btn.textContent = `${sel.size} seleccionados`; btn.classList.add('active'); }
+}
+function syncMsChecks(k){
+  const el = document.querySelector(`.ms[data-k="${k}"]`);
+  if (!el) return;
+  const sel = F[k] || new Set();
+  el.querySelectorAll('.ms-item input').forEach(cb => { cb.checked = sel.has(cb.value); });
+  updateMsLabel(k);
+}
 function buildFilters(){
   const box = document.getElementById('filters');
   let h = '';
   FDEF.forEach(([k,l]) => {
     let opts = uniq(r => get(r,k));
     if (k==='tramo') opts = ['0-7 días','8-30 días','31-90 días','91-365 días','Más de 1 año','Sin fecha'].filter(x=>opts.includes(x));
-    h += `<div><label>${l}</label><select data-k="${k}"><option value="">Todos</option>${opts.map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
+    F[k] = new Set();
+    h += `<div class="ms" data-k="${k}"><label>${l}</label><button type="button" class="ms-btn">Todos</button>
+      <div class="ms-pop">
+        ${opts.length>6?'<input type="text" class="ms-search" placeholder="Buscar...">':''}
+        <div class="ms-acts"><button type="button" class="ms-all">Todos</button><button type="button" class="ms-none">Ninguno</button></div>
+        <div class="ms-list">${opts.map(o=>`<label class="ms-item"><input type="checkbox" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}</div>
+      </div></div>`;
   });
   h += `<div><label>Fecha desde</label><input type="date" id="fDesde"></div>`;
   h += `<div><label>Fecha hasta</label><input type="date" id="fHasta"></div>`;
-  h += `<div><label>Buscar (contrato / vendedor / motivo)</label><input id="q" placeholder="Ej: 01CI-26782"></div>`;
+  h += `<div><label>Buscar (contrato / vendedor / jefe / motivo)</label><input id="q" placeholder="Ej: 01CI-26782"></div>`;
   h += `<div style="display:flex;align-items:flex-end"><button class="btn sec" id="clr" style="width:100%">Limpiar filtros</button></div>`;
   box.innerHTML = h;
-  box.querySelectorAll('select').forEach(s => s.onchange = () => { F[s.dataset.k] = s.value; render(); });
+  box.querySelectorAll('.ms').forEach(ms => {
+    const k = ms.dataset.k;
+    ms.querySelector('.ms-btn').onclick = e => {
+      e.stopPropagation();
+      const wasOpen = ms.classList.contains('open');
+      box.querySelectorAll('.ms.open').forEach(x=>x.classList.remove('open'));
+      if (!wasOpen){
+        ms.classList.add('open');
+        const srch = ms.querySelector('.ms-search');
+        if (srch){ srch.value=''; ms.querySelectorAll('.ms-item').forEach(it=>it.style.display=''); srch.focus(); }
+      }
+    };
+    ms.querySelector('.ms-pop').onclick = e => e.stopPropagation();
+    const srch = ms.querySelector('.ms-search');
+    if (srch) srch.oninput = () => {
+      const q = srch.value.trim().toLowerCase();
+      ms.querySelectorAll('.ms-item').forEach(it => { it.style.display = it.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+    };
+    ms.querySelectorAll('.ms-item input').forEach(cb => cb.onchange = () => {
+      if (cb.checked) F[k].add(cb.value); else F[k].delete(cb.value);
+      updateMsLabel(k); render();
+    });
+    ms.querySelector('.ms-all').onclick = () => {
+      ms.querySelectorAll('.ms-item').forEach(it => { if (it.style.display !== 'none'){ const cb = it.querySelector('input'); cb.checked = true; F[k].add(cb.value); } });
+      updateMsLabel(k); render();
+    };
+    ms.querySelector('.ms-none').onclick = () => {
+      F[k].clear(); syncMsChecks(k); render();
+    };
+  });
+  document.addEventListener('click', () => box.querySelectorAll('.ms.open').forEach(x=>x.classList.remove('open')));
+  document.addEventListener('keydown', e => { if (e.key==='Escape') box.querySelectorAll('.ms.open').forEach(x=>x.classList.remove('open')); });
   document.getElementById('fDesde').onchange = e => { FDESDE = e.target.value; render(); };
   document.getElementById('fHasta').onchange = e => { FHASTA = e.target.value; render(); };
   document.getElementById('q').oninput = e => { Q = e.target.value.trim().toLowerCase(); render(); };
-  document.getElementById('clr').onclick = () => { Object.keys(F).forEach(k=>F[k]=''); Q=''; FDESDE=''; FHASTA=''; box.querySelectorAll('select').forEach(s=>s.value=''); document.getElementById('fDesde').value=''; document.getElementById('fHasta').value=''; document.getElementById('q').value=''; render(); };
+  document.getElementById('clr').onclick = () => {
+    Object.keys(F).forEach(k=>{ F[k].clear(); syncMsChecks(k); });
+    Q=''; FDESDE=''; FHASTA='';
+    document.getElementById('fDesde').value=''; document.getElementById('fHasta').value=''; document.getElementById('q').value='';
+    render();
+  };
 }
-function setFilter(k,v){ F[k]=v; const s = document.querySelector(`#filters select[data-k="${k}"]`); if(s) s.value=v; render(); }
+function setFilter(k,v){
+  if (!F[k]) F[k] = new Set();
+  if (F[k].size === 1 && F[k].has(v)) F[k].clear();
+  else { F[k].clear(); if (v) F[k].add(v); }
+  syncMsChecks(k); render();
+}
 function filtered(){
   return R.filter(r => {
-    for (const k in F){ if(!F[k]) continue; const v = get(r,k); if (Array.isArray(v) ? !v.includes(F[k]) : v !== F[k]) return false; }
+    for (const k in F){
+      const sel = F[k];
+      if (!sel || !sel.size) continue;
+      const v = get(r,k);
+      if (Array.isArray(v) ? !v.some(x => sel.has(x)) : !sel.has(v)) return false;
+    }
     if (FDESDE && (!r.f || r.f < FDESDE)) return false;
     if (FHASTA && (!r.f || r.f > FHASTA)) return false;
-    if (Q){ const t = (r.id+' '+r.vend+' '+r.prod+' '+r.reg+' '+r.mot.map(m=>m.m+' '+m.d).join(' ')+' '+(r.tit||'')+' '+(r.ced||'')).toLowerCase(); if(!t.includes(Q)) return false; }
+    if (Q){ const t = (r.id+' '+r.vend+' '+(r.jefe||'')+' '+r.prod+' '+r.reg+' '+r.mot.map(m=>m.m+' '+m.d).join(' ')+' '+(r.tit||'')+' '+(r.ced||'')).toLowerCase(); if(!t.includes(Q)) return false; }
     return true;
   });
 }
@@ -278,7 +360,7 @@ function renderDim(){
   const data = aggregate(curRows, dimKey);
   const [sk, sd] = dimSort;
   data.sort((a,b) => (typeof a[sk]==='string' ? a[sk].localeCompare(b[sk],'es') : a[sk]-b[sk]) * sd);
-  const label = {reg:'Regional',prod:'Producto',vend:'Vendedor',sede:'Sede',canal:'Canal',tipo:'Tipo de venta'}[dimKey];
+  const label = {reg:'Regional',prod:'Producto',jefe:'Jefe inmediato',vend:'Vendedor',sede:'Sede',canal:'Canal',tipo:'Tipo de venta'}[dimKey];
   const cols = [['k',label],['tot','Total'],['ok','Cumplen'],['no','No cumplen'],['pno','% No cumple'],['sinf','Sin firma'],['dneg','Cobrado de menos'],['dpos','Cobrado de más'],['top','Motivo principal']];
   document.getElementById('tDim').innerHTML = '<tr>' + cols.map(([c,l])=>`<th data-s="${c}" class="${['k','top'].includes(c)?'':'num'}">${l}${sk===c?(sd>0?' ▲':' ▼'):''}</th>`).join('') + '</tr>' +
     data.map(o => `<tr class="click" data-v="${esc(o.k)}"><td><b>${esc(o.k)}</b></td><td class="num">${fmt(o.tot)}</td><td class="num" style="color:var(--ok)">${fmt(o.ok)}</td>
@@ -299,10 +381,10 @@ function renderFirma(){
   const ks = Object.keys(g).sort((a,b)=>Object.values(g[b]).reduce((x,y)=>x+y,0)-Object.values(g[a]).reduce((x,y)=>x+y,0)).slice(0,18);
   chart('cFirmaReg',{type:'bar',data:{labels:ks,datasets:D.firmas.map(f=>({label:f,data:ks.map(k=>g[k][f]||0),backgroundColor:FIRMA_COLORS[f]}))},
     options:baseOpts({indexAxis:'y',scales:{x:{stacked:true},y:{stacked:true,ticks:{font:{size:10}}}},onClick:(e,el)=>{if(el.length) setFilter('reg',ks[el[0].index]);}})});
-  const v = {}; rows.forEach(r => { const o = v[r.vend] = v[r.vend] || {tot:0,sin:0,reg:r.reg}; o.tot++; if(!FIRMA_OK.has(r.firma)) o.sin++; });
+  const v = {}; rows.forEach(r => { const o = v[r.vend] = v[r.vend] || {tot:0,sin:0,reg:r.reg,jefe:r.jefe||'Sin jefe asignado'}; o.tot++; if(!FIRMA_OK.has(r.firma)) o.sin++; });
   const vk = Object.keys(v).filter(k=>v[k].sin).sort((a,b)=>v[b].sin-v[a].sin).slice(0,60);
-  document.getElementById('tFirmaVend').innerHTML = '<tr><th>Vendedor</th><th>Regional</th><th class="num">Contratos</th><th class="num">Sin firma</th><th class="num">%</th></tr>' +
-    vk.map(k=>`<tr class="click" data-v="${esc(k)}"><td>${esc(k)}</td><td>${esc(v[k].reg)}</td><td class="num">${fmt(v[k].tot)}</td><td class="num" style="color:var(--bad)">${fmt(v[k].sin)}</td><td class="num">${pct(v[k].sin,v[k].tot)}</td></tr>`).join('');
+  document.getElementById('tFirmaVend').innerHTML = '<tr><th>Vendedor</th><th>Jefe inmediato</th><th>Regional</th><th class="num">Contratos</th><th class="num">Sin firma</th><th class="num">%</th></tr>' +
+    vk.map(k=>`<tr class="click" data-v="${esc(k)}"><td>${esc(k)}</td><td>${esc(v[k].jefe)}</td><td>${esc(v[k].reg)}</td><td class="num">${fmt(v[k].tot)}</td><td class="num" style="color:var(--bad)">${fmt(v[k].sin)}</td><td class="num">${pct(v[k].sin,v[k].tot)}</td></tr>`).join('');
   document.querySelectorAll('#tFirmaVend tr.click').forEach(tr => tr.onclick = () => setFilter('vend', tr.dataset.v));
 }
 
@@ -315,21 +397,21 @@ function renderDet(){
   const sl = rows.slice(page*PS, page*PS+PS);
   document.getElementById('detCount').textContent = `${fmt(n)} contratos (${fmt(rows.filter(r=>r.ok).length)} cumplen · ${fmt(rows.filter(r=>!r.ok).length)} no cumplen)`;
   document.getElementById('pg').textContent = `Página ${page+1} de ${pages}`;
-  document.getElementById('tDet').innerHTML = `<tr><th>Contrato</th><th>Estado</th><th>Política y motivo (por qué no cumple)</th><th>Firma del cliente</th><th>Adjuntos</th><th>Fecha</th><th class="num">Días</th><th>Regional</th><th>Producto</th><th>Vendedor</th><th>Tipo</th><th>Canal</th>${hasPers?'<th>Titular</th><th>Cédula</th>':''}<th class="num">Valor SFUN</th><th class="num">Valor esperado</th><th class="num">Benef.</th></tr>` +
+  document.getElementById('tDet').innerHTML = `<tr><th>Contrato</th><th>Estado</th><th>Política y motivo (por qué no cumple)</th><th>Firma del cliente</th><th>Adjuntos</th><th>Fecha</th><th class="num">Días</th><th>Regional</th><th>Producto</th><th>Vendedor</th><th>Jefe inmediato</th><th>Tipo</th><th>Canal</th>${hasPers?'<th>Titular</th><th>Cédula</th>':''}<th class="num">Valor SFUN</th><th class="num">Valor esperado</th><th class="num">Benef.</th></tr>` +
     sl.map(r => `<tr>
       <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.id)}</b></a></td>
       <td>${r.ok?'<span class="badge b-ok">CUMPLE</span>':'<span class="badge b-bad">NO CUMPLE</span>'}</td>
       <td style="min-width:320px">${r.ok?'<span style="color:var(--ok)">Cumple</span>':r.mot.map(m=>`<div class="mot"><span class="badge b-pol">${esc(m.p)}</span> <b>${esc(m.m)}</b><br><span>${esc(m.d)}</span></div>`).join('')}</td>
       <td title="${esc(r.firma_nota||'')}">${firmaBadge(r.firma)}</td>
       <td class="adj">${r.adj.length?r.adj.map(a=>`<a href="${esc(a.u)}" target="_blank" rel="noopener" title="${esc(a.n)}">📎 ${esc(a.t)}</a>`).join(''):'<span style="color:var(--mut)">Sin adjuntos</span>'}</td>
-      <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td title="${esc((D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'')}">${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
+      <td>${esc(r.f)}</td><td class="num">${r.dias??''}</td><td>${esc(r.reg)}</td><td title="${esc((D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'')}">${esc(r.prod)}</td><td>${esc(r.vend)}</td><td>${esc(r.jefe||'')}</td><td>${esc(r.tipo)}</td><td>${esc(r.canal)}</td>
       ${hasPers?`<td>${esc(r.tit)}</td><td>${esc(r.ced)}</td>`:''}
       <td class="num">${money(r.valor)}</td><td class="num" title="${esc(r.desg||'')}">${money(r.val_esp)}</td><td class="num">${r.nb}</td></tr>`).join('');
 }
 document.getElementById('prev').onclick = () => { if(page>0){page--; renderDet();} };
 document.getElementById('next').onclick = () => { if((page+1)*PS < curRows.length){page++; renderDet();} };
 function toExcelRows(rows){
-  const head = ['Contrato','Estado','Políticas de rechazo','Motivos','Detalle (por qué no cumple)','Firma del cliente','Adjuntos (links)','Fecha','Días','Antigüedad','Compañía','Regional','Sede','Producto','Parámetros producto','Vendedor','Tipo de venta','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor SFUN','Valor esperado','Diferencia liquidación','Desglose esperado','Beneficiarios','Mascotas','Servicios','Link SFUN']);
+  const head = ['Contrato','Estado','Políticas de rechazo','Motivos','Detalle (por qué no cumple)','Firma del cliente','Adjuntos (links)','Fecha','Días','Antigüedad','Compañía','Regional','Sede','Producto','Parámetros producto','Vendedor','Jefe inmediato','Tipo de venta','Canal'].concat(hasPers?['Titular','Cédula']:[]).concat(['Valor SFUN','Valor esperado','Diferencia liquidación','Desglose esperado','Beneficiarios','Mascotas','Servicios','Link SFUN']);
   const out = [head];
   rows.forEach(r => out.push([
     r.id, r.ok?'CUMPLE':'NO CUMPLE',
@@ -339,7 +421,7 @@ function toExcelRows(rows){
     r.firma, (r.adj||[]).map(a=>a.t+': '+a.u).join(' | '),
     r.f, r.dias, r.tramo, r.emp, r.reg, r.sede, r.prod,
     (D.planes&&D.planes[r.prod])?D.planes[r.prod].resumen:'',
-    r.vend, r.tipo, r.canal
+    r.vend, r.jefe||'Sin jefe asignado', r.tipo, r.canal
   ].concat(hasPers?[r.tit,r.ced]:[]).concat([r.valor, r.val_esp, r.dif, r.desg||'', r.nb, r.nm, r.ns, r.url])));
   return out;
 }
@@ -361,6 +443,7 @@ function downloadExcel(mode){
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(toExcelRows(okRows)), 'CUMPLEN');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'reg','Regional')), 'Por Regional');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'prod','Producto')), 'Por Producto');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'jefe','Jefe inmediato')), 'Por Jefe inmediato');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dimExcelRows(curRows,'vend','Vendedor')), 'Por Vendedor');
     } else {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(toExcelRows(target)), mode==='ok'?'CUMPLEN':'NO CUMPLEN');

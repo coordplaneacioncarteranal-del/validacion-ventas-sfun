@@ -1019,6 +1019,15 @@ def main():
         s = re.sub(r"\s*,\s*(?:,\s*)+", ", ", s)
         return re.sub(r"\s+", " ", s).strip(" ,")
 
+    print("      Consultando jefes inmediatos de asesores (Sales Person)...", flush=True)
+    jefe_by_vend = {}
+    for sp_row in fetch(s, "Sales Person", ["name", "parent_sales_person"], [], 5000):
+        nm = (sp_row.get("name") or "").strip()
+        par = (sp_row.get("parent_sales_person") or "").strip()
+        if nm:
+            jefe_by_vend[nm] = par
+    print(f"      Asesores cargados: {len(jefe_by_vend):,}", flush=True)
+
     firmas_verif = {}
     if os.path.exists(FIRMAS_VERIF_PATH):
         with open(FIRMAS_VERIF_PATH, encoding="utf-8") as fv:
@@ -1055,10 +1064,12 @@ def main():
             "dir": clean_addr(ci.get("address_display") or ci.get("contratante_display")),
         }
         pii_map[cid] = pii
+        vend_nm = (ci.get("vendedor") or "Sin vendedor").strip()
+        jefe_nm = jefe_by_vend.get(vend_nm) or "Sin jefe asignado"
         rec = {
             "id": cid, "f": str(ci.get("creation") or "")[:10], "dias": dias, "tramo": tramo(dias),
             "emp": (ci.get("company") or "Sin compañía").strip(), "reg": reg, "sede": (ci.get("sede") or "").strip(),
-            "prod": (ci.get("plan") or "Sin producto").strip(), "vend": (ci.get("vendedor") or "Sin vendedor").strip(),
+            "prod": (ci.get("plan") or "Sin producto").strip(), "vend": vend_nm, "jefe": jefe_nm,
             "tipo": ci.get("tipo_transaccion") or "Sin tipo", "canal": (ci.get("canales") or "Sin canal").strip(),
             "valor": round(f2(ci.get("valor_total"))), "val_esp": round(calc.get("val_esp", 0)), "desg": calc.get("desglose", "—"), "ajuste": round(f2(ci.get("ajuste_total"))),
             "nb": len(B.get(cid, [])), "nm": len(M.get(cid, [])), "ns": len(S.get(cid, [])),

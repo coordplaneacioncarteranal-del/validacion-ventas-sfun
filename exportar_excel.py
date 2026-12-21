@@ -131,7 +131,7 @@ def build_excel(payload=None, out_path=OUT_XLSX, pii_map=None):
         "Contrato", "Estado", "Políticas de rechazo", "Motivos", "Detalle (por qué no cumple)",
         "Firma del cliente", "Adjuntos (links)", "Fecha", "Días", "Antigüedad",
         "Titular / Contratante", "Cédula", "Teléfono", "Dirección",
-        "Compañía", "Regional", "Sede", "Producto", "Parámetros del producto (SFUN)", "Vendedor", "Tipo de venta", "Canal",
+        "Compañía", "Regional", "Sede", "Producto", "Parámetros del producto (SFUN)", "Vendedor", "Jefe inmediato", "Tipo de venta", "Canal",
         "Valor total (SFUN)", "Valor total esperado", "Diferencia liquidación", "Desglose esperado",
         "Beneficiarios", "Mascotas", "Servicios", "Link SFUN",
     ]
@@ -157,7 +157,7 @@ def build_excel(payload=None, out_path=OUT_XLSX, pii_map=None):
                 pols, mots, dets,
                 r["firma"], adj_str, r["f"], r["dias"], r["tramo"],
                 tit, ced, tel, dir_,
-                r["emp"], r["reg"], r["sede"], r["prod"], p_res, r["vend"], r["tipo"], r["canal"],
+                r["emp"], r["reg"], r["sede"], r["prod"], p_res, r["vend"], r.get("jefe", "Sin jefe asignado"), r["tipo"], r["canal"],
                 r["valor"], r.get("val_esp", 0), r["dif"], r.get("desg", "—"),
                 r["nb"], r["nm"], r["ns"], r["url"],
             ])
@@ -178,16 +178,16 @@ def build_excel(payload=None, out_path=OUT_XLSX, pii_map=None):
             else:
                 c_f.fill = WARN_FILL
                 c_f.font = WARN_FONT
-            wsd.cell(rr, 23).number_format = "$#,##0"
             wsd.cell(rr, 24).number_format = "$#,##0"
             wsd.cell(rr, 25).number_format = "$#,##0"
+            wsd.cell(rr, 26).number_format = "$#,##0"
         style_header(wsd)
         widths = {
             "A": 15, "B": 13, "C": 28, "D": 40, "E": 55, "F": 30, "G": 45,
             "H": 12, "I": 8, "J": 14,
             "K": 30, "L": 15, "M": 15, "N": 38,
             "O": 24, "P": 20, "Q": 18, "R": 26, "S": 52,
-            "T": 28, "U": 16, "V": 16, "W": 16, "X": 18, "Y": 18, "Z": 40, "AA": 13, "AB": 11, "AC": 11, "AD": 42,
+            "T": 28, "U": 28, "V": 16, "W": 16, "X": 16, "Y": 18, "Z": 18, "AA": 40, "AB": 13, "AC": 11, "AD": 11, "AE": 42,
         }
         for k, v in widths.items():
             wsd.column_dimensions[k].width = v
@@ -229,6 +229,7 @@ def build_excel(payload=None, out_path=OUT_XLSX, pii_map=None):
 
     write_dim_sheet("Por Regional", "reg", "Regional")
     write_dim_sheet("Por Producto", "prod", "Producto")
+    write_dim_sheet("Por Jefe inmediato", "jefe", "Jefe inmediato")
     write_dim_sheet("Por Vendedor", "vend", "Vendedor")
 
     # ---------------- Hojas anexas: TODOS los parametros de /app/plan (41 productos)
