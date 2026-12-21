@@ -4,6 +4,7 @@ contra la BIBLIA de productos (biblia_productos.xlsx) + parámetros del Plan en 
 
 Salida: docs/data.js  (consumido por docs/index.html)
 """
+import argparse
 import datetime
 import json
 import os
@@ -868,8 +869,62 @@ def tramo(dias):
     return "Más de 1 año"
 
 
+def parse_user_date(txt):
+    s = (txt or "").strip()
+    if not s:
+        return ""
+    if s.lower() in ("todas", "todo", "all", "ninguna", "0"):
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.datetime.strptime(s, fmt).date().isoformat()
+        except ValueError:
+            pass
+    raise ValueError(f"Fecha inválida '{s}'. Usa YYYY-MM-DD o DD/MM/YYYY (ej: 2026-11-01 o 01/11/2026).")
+
+
 # ----------------------------------------------------------------- main
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--desde", default=None, help="Fecha desde (YYYY-MM-DD o DD/MM/YYYY, o 'todas')")
+    parser.add_argument("--hasta", default=None, help="Fecha hasta (YYYY-MM-DD o DD/MM/YYYY, o 'todas')")
+    parser.add_argument("--pedir-fechas", action="store_true", help="Solicitar fecha desde y hasta por consola")
+    args = parser.parse_args()
+
+    f_desde = (CFG.get("fecha_desde") or "").strip()
+    f_hasta = (CFG.get("fecha_hasta") or "").strip()
+
+    if args.pedir_fechas:
+        print("", flush=True)
+        print("  Ingresa el rango de fechas de creación (YYYY-MM-DD o DD/MM/YYYY).", flush=True)
+        print("  Presiona Enter para dejar el valor entre corchetes, o escribe 'todas' para traer todo.", flush=True)
+        while True:
+            try:
+                raw_d = input(f"  Fecha DESDE [{f_desde or 'todas'}]: ").strip()
+                if raw_d:
+                    val_d = parse_user_date(raw_d)
+                    f_desde = "" if val_d is None else val_d
+                break
+            except ValueError as err:
+                print(f"  [!] {err}", flush=True)
+        while True:
+            try:
+                raw_h = input(f"  Fecha HASTA [{f_hasta or 'todas'}]: ").strip()
+                if raw_h:
+                    val_h = parse_user_date(raw_h)
+                    f_hasta = "" if val_h is None else val_h
+                break
+            except ValueError as err:
+                print(f"  [!] {err}", flush=True)
+        print("", flush=True)
+
+    if args.desde is not None:
+        val_d = parse_user_date(args.desde)
+        f_desde = "" if val_d is None else val_d
+    if args.hasta is not None:
+        val_h = parse_user_date(args.hasta)
+        f_hasta = "" if val_h is None else val_h
+
     t0 = time.time()
     today = datetime.date.today()
     print("[1/6] Leyendo biblia de productos...", flush=True)
@@ -882,13 +937,11 @@ def main():
     print(f"      {len(plans)} planes.", flush=True)
 
     F = [["fase_venta", "=", "Pendiente de validación"]]
-    f_desde = (CFG.get("fecha_desde") or "").strip()
-    f_hasta = (CFG.get("fecha_hasta") or "").strip()
     if f_desde:
         F.append(["creation", ">=", f"{f_desde} 00:00:00"])
     if f_hasta:
         F.append(["creation", "<=", f"{f_hasta} 23:59:59"])
-    rango_txt = f" ({f_desde or '...'} a {f_hasta or '...'})" if (f_desde or f_hasta) else ""
+    rango_txt = f" ({f_desde or '...'} a {f_hasta or '...'})" if (f_desde or f_hasta) else " (todas las fechas)"
     print(f"[3/6] Descargando contratos iniciales 'Pendiente de validación'{rango_txt}...", flush=True)
     cis = fetch(s, "Contrato inicial", [
         "name", "creation", "company", "convenio_empresarial", "tipo_transaccion", "canales", "plan", "vendedor", "contrato",

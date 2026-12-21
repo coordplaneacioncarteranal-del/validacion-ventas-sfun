@@ -158,7 +158,7 @@ const FDEF = [
   ['emp','Compañía'],['reg','Regional'],['prod','Producto'],['vend','Vendedor'],['sede','Sede'],['tipo','Tipo de venta'],
   ['canal','Canal'],['tramo','Antigüedad'],['estado','Estado'],['firma','Firma del cliente'],['pol','Política de rechazo'],['motivo','Motivo']
 ];
-const F = {}; let Q = '';
+const F = {}; let Q = ''; let FDESDE = ''; let FHASTA = '';
 function uniq(fn){ const s = new Set(); R.forEach(r => { const v = fn(r); (Array.isArray(v)?v:[v]).forEach(x => x && s.add(x)); }); return [...s].sort((a,b)=>String(a).localeCompare(String(b),'es')); }
 const getters = {
   estado: r => r.ok ? 'CUMPLE' : 'NO CUMPLE',
@@ -174,17 +174,23 @@ function buildFilters(){
     if (k==='tramo') opts = ['0-7 días','8-30 días','31-90 días','91-365 días','Más de 1 año','Sin fecha'].filter(x=>opts.includes(x));
     h += `<div><label>${l}</label><select data-k="${k}"><option value="">Todos</option>${opts.map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
   });
+  h += `<div><label>Fecha desde</label><input type="date" id="fDesde"></div>`;
+  h += `<div><label>Fecha hasta</label><input type="date" id="fHasta"></div>`;
   h += `<div><label>Buscar (contrato / vendedor / motivo)</label><input id="q" placeholder="Ej: 01CI-26782"></div>`;
   h += `<div style="display:flex;align-items:flex-end"><button class="btn sec" id="clr" style="width:100%">Limpiar filtros</button></div>`;
   box.innerHTML = h;
   box.querySelectorAll('select').forEach(s => s.onchange = () => { F[s.dataset.k] = s.value; render(); });
+  document.getElementById('fDesde').onchange = e => { FDESDE = e.target.value; render(); };
+  document.getElementById('fHasta').onchange = e => { FHASTA = e.target.value; render(); };
   document.getElementById('q').oninput = e => { Q = e.target.value.trim().toLowerCase(); render(); };
-  document.getElementById('clr').onclick = () => { Object.keys(F).forEach(k=>F[k]=''); Q=''; box.querySelectorAll('select').forEach(s=>s.value=''); document.getElementById('q').value=''; render(); };
+  document.getElementById('clr').onclick = () => { Object.keys(F).forEach(k=>F[k]=''); Q=''; FDESDE=''; FHASTA=''; box.querySelectorAll('select').forEach(s=>s.value=''); document.getElementById('fDesde').value=''; document.getElementById('fHasta').value=''; document.getElementById('q').value=''; render(); };
 }
 function setFilter(k,v){ F[k]=v; const s = document.querySelector(`#filters select[data-k="${k}"]`); if(s) s.value=v; render(); }
 function filtered(){
   return R.filter(r => {
     for (const k in F){ if(!F[k]) continue; const v = get(r,k); if (Array.isArray(v) ? !v.includes(F[k]) : v !== F[k]) return false; }
+    if (FDESDE && (!r.f || r.f < FDESDE)) return false;
+    if (FHASTA && (!r.f || r.f > FHASTA)) return false;
     if (Q){ const t = (r.id+' '+r.vend+' '+r.prod+' '+r.reg+' '+r.mot.map(m=>m.m+' '+m.d).join(' ')+' '+(r.tit||'')+' '+(r.ced||'')).toLowerCase(); if(!t.includes(Q)) return false; }
     return true;
   });

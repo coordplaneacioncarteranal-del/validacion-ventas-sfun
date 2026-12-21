@@ -6,7 +6,11 @@ echo ============================================================
 echo   VALIDACION DE VENTAS "PENDIENTE DE VALIDACION" (SFUN)
 echo   Biblia de productos + parametros SFUN + firma del cliente
 echo ============================================================
-python extraer_y_validar.py
+if "%1"=="" (
+  python extraer_y_validar.py --pedir-fechas
+) else (
+  python extraer_y_validar.py
+)
 if errorlevel 1 (
   echo [ERROR] Fallo la validacion. No se publica.
   exit /b 1
