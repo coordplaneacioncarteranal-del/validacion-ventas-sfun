@@ -688,9 +688,11 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             bv = bmap[k]["valor"]
             if venta_nueva and abs(f2(x.get("valor")) - bv) >= 1:
                 val_dif.append(f"{x.get('servicio')} ${f2(x.get('valor')):,.0f} (plan ${bv:,.0f})")
-            comp_esperado += bv * (nb if int(x.get("grupo_familiar") or 0) else 1)
+            is_rep = "repatriacion" in k or "expatriacion" in k
+            mult = 1 if is_rep else (nb if int(x.get("grupo_familiar") or 0) else 1)
+            comp_esperado += bv * mult
         for (k, gf), c in seen.items():
-            if c > 1 and gf == 1:
+            if c > 1 and gf == 1 and "repatriacion" not in k and "expatriacion" not in k:
                 dup.append(next((x.get("servicio") for x in servs if serv_key(x.get("servicio")) == k), k))
         if no_perm:
             fail(P_SERVICIOS, "Servicio no permitido en el producto", f"No existen en '{plan_name}': {', '.join(no_perm[:5])}.")
