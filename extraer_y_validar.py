@@ -13,6 +13,7 @@ import sys
 import time
 import unicodedata
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import openpyxl
 import requests
@@ -57,7 +58,10 @@ def full_url(u):
     if not u:
         return ""
     u = str(u)
-    return u if u.startswith("http") else BASE_URL + (u if u.startswith("/") else "/" + u)
+    if u.startswith("http"):
+        return u
+    path = u if u.startswith("/") else "/" + u
+    return BASE_URL + requests.utils.quote(path, safe="/:?=&%#")
 
 
 def contrato_url(name):
@@ -319,6 +323,48 @@ def fetch(s, doctype, fields, filters, page=3000):
         if len(batch) < page:
             return out
         start += len(batch)
+
+
+def fetch_attachments_docinfo(s, names, max_workers=10):
+    """
+    Obtiene los adjuntos (incluyendo /private/files/*_firmado*.pdf) usando
+    frappe.desk.form.load.get_docinfo en paralelo, ya que /api/resource/File
+    no devuelve archivos privados para este usuario en SFUN.
+    """
+    cookies = s.cookies.copy()
+    headers = dict(s.headers)
+
+    def _one(cid):
+        sess = requests.Session()
+        sess.cookies.update(cookies)
+        sess.headers.update(headers)
+        url = f"{BASE_URL}/api/method/frappe.desk.form.load.get_docinfo"
+        for attempt in range(3):
+            try:
+                r = sess.get(url, params={"doctype": "Contrato inicial", "name": cid}, timeout=30)
+                if r.status_code == 200:
+                    atts = (r.json().get("docinfo") or {}).get("attachments") or []
+                    return cid, atts
+            except Exception:
+                pass
+            time.sleep(1.5 * (attempt + 1))
+        return cid, []
+
+    out = defaultdict(list)
+    if not names:
+        return out
+    done = 0
+    total = len(names)
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = [ex.submit(_one, cid) for cid in names]
+        for fut in as_completed(futs):
+            cid, atts = fut.result()
+            if atts:
+                out[cid].extend(atts)
+            done += 1
+            if done % 100 == 0 or done == total:
+                print(f"      Adjuntos consultados (docinfo): {done:,}/{total:,}", flush=True)
+    return out
 
 
 def fetch_plans(s):
@@ -956,12 +1002,7 @@ def main():
     print("      Revisando firmas digitales y adjuntos...", flush=True)
     con_trazo = {r["name"] for r in fetch(s, "Contrato inicial", ["name"], F + [["firma_contratante", "is", "set"]], 5000)}
     names = [c["name"] for c in cis]
-    FILES = defaultdict(list)
-    for i in range(0, len(names), 300):
-        lote = names[i:i + 300]
-        for fl in fetch(s, "File", ["file_name", "file_url", "attached_to_name", "attached_to_field"],
-                        [["attached_to_doctype", "=", "Contrato inicial"], ["attached_to_name", "in", lote]], 5000):
-            FILES[fl["attached_to_name"]].append(fl)
+    FILES = fetch_attachments_docinfo(s, names, max_workers=10)
     print(f"      Con firma de trazo: {len(con_trazo):,} | Contratos con adjuntos: {len(FILES):,} ({sum(map(len, FILES.values())):,} archivos)", flush=True)
 
     print("[4/6] Descargando beneficiarios, mascotas y servicios adicionales...", flush=True)
