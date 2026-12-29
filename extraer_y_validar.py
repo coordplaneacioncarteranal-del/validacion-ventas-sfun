@@ -575,6 +575,14 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
         or "MASCOTA" in norm(sp.get("tipo_contrato"))
         or norm(sp.get("tipo_de_plan")) == "MASCOTAS"
     )
+    es_jardines_comp = "JARDINES DEL RENACER" in norm(ci_comp or sp_comp)
+    es_plan_repatriacion = norm(plan_name) == "REPATRIACION"
+    es_jardines_exequial = (
+        es_jardines_comp
+        and not es_masc_plan
+        and not es_plan_repatriacion
+        and norm(plan_name) != "RAICES"
+    )
 
     # edades de beneficiarios
     ages = []
@@ -681,8 +689,9 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
         if fuera_par:
             fail(P_PARENTESCOS, "Edad no permitida para el parentesco", "; ".join(fuera_par[:4]))
 
-    # ---------------- ESPECIES / MASCOTAS (Plan SFUN / biblia)
+    # ---------------- ESPECIES / MASCOTAS (Plan SFUN / biblia + Circular 001-25 Jardines)
     masc_esperado = 0.0
+    masc_tarifa_unit = None
     if mascotas:
         esp_map = {norm(e["especie"]): e for e in esp_rows}
         if not esp_rows:
@@ -691,8 +700,15 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
             bad = sorted({norm(m.get("especie")) or "SIN ESPECIE" for m in mascotas if norm(m.get("especie")) not in esp_map})
             if bad and (b is not None or int(sp.get("solo_especies_de_la_lista") or 0)):
                 fail(P_ESPECIES, "Especie no permitida en el producto", f"Especie(s) {', '.join(bad)} no permitidas (permitidas: {', '.join(esp_map)}).")
-            masc_esperado = sum(esp_map.get(norm(m.get("especie")), {"valor": 0})["valor"] for m in mascotas)
-        emx = i2(sp.get("edad_mascotas"), 0) or (9 if es_solo_mascota_jr else 0)
+            if es_jardines_exequial and nb > 0:
+                # Circular N.º 001-25 Jardines del Renacer:
+                # 1-4 beneficiarios: $7.000 | 5-7 beneficiarios: $5.000 | 8+ beneficiarios: $4.000
+                masc_tarifa_unit = 7000.0 if nb <= 4 else (5000.0 if nb <= 7 else 4000.0)
+                masc_esperado = masc_tarifa_unit * len(mascotas)
+            else:
+                masc_esperado = sum(esp_map.get(norm(m.get("especie")), {"valor": 0})["valor"] for m in mascotas)
+        # Circular 001-25: edad máxima de mascotas en Plan Jardines = 10 años
+        emx = 10 if es_jardines_exequial else (i2(sp.get("edad_mascotas"), 0) or (9 if es_solo_mascota_jr else 0))
         if emx:
             viejas = []
             for m in mascotas:
@@ -707,7 +723,7 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     elif es_masc_plan:
         fail(P_ESPECIES, "Producto de mascotas sin mascotas", f"'{plan_name}' es de mascotas y no tiene mascotas registradas.")
 
-    # ---------------- SERVICIOS ADICIONALES (Plan SFUN / biblia)
+    # ---------------- SERVICIOS ADICIONALES (Plan SFUN / biblia + Circular 001-25)
     comp_esperado = 0.0
     if serv_rows:
         bmap = {serv_key(x["servicio"]): x for x in serv_rows}
@@ -732,10 +748,19 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
                     no_perm.append(x.get("servicio"))
                 continue
             bv = bmap[k]["valor"]
+            is_rep = "repatriacion" in k or "expatriacion" in k
+            is_aux = "auxilio" in k
+            # Circular 001-25: Repatriación/Expatriación tarifas oficiales
+            if is_rep and es_jardines_comp:
+                if "restodelmundo" in k or "oceania" in k or "africa" in k or "asia" in k:
+                    bv = 25000.0 if es_plan_repatriacion else 20000.0
+                else:
+                    bv = 20000.0 if es_plan_repatriacion else 15000.0
             if venta_nueva and abs(f2(x.get("valor")) - bv) >= 1:
                 val_dif.append(f"{x.get('servicio')} ${f2(x.get('valor')):,.0f} (plan ${bv:,.0f})")
-            is_rep = "repatriacion" in k or "expatriacion" in k
-            mult = 1 if is_rep else (nb if int(x.get("grupo_familiar") or 0) else 1)
+            # Regla clave Circular 001-25: servicios adicionales se liquidan por cada integrante,
+            # EXCEPTO auxilio económico y repatriación/expatriación.
+            mult = 1 if (is_rep or is_aux) else (nb if int(x.get("grupo_familiar") or 0) else 1)
             comp_esperado += bv * mult
         for (k, gf), c in seen.items():
             if c > 1 and gf == 1 and "repatriacion" not in k and "expatriacion" not in k:
@@ -773,6 +798,9 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
 
     exc_e = exc_esperado if (exc_rows and nb and not es_masc_plan) else (0.0 if es_masc_plan else v_exc)
     comp_e = comp_esperado if (serv_rows and servs and not es_masc_plan) else v_comp
+    # En plan Repatriacion (sin plan exequial), si ya trae filas de servicio Repatriacion, evitar doble cobro con Exc
+    if es_plan_repatriacion and comp_e > 0 and exc_e > 0:
+        exc_e = 0.0
     masc_e = masc_esperado if (mascotas and esp_rows and not (es_masc_plan and vm_plan > 0)) else (0.0 if base_esp > 0 else v_masc)
     val_esp = max(0.0, base_esp + exc_e + comp_e + masc_e + v_seg - v_desc)
 
@@ -784,12 +812,28 @@ def validar(ci, bib, syn, plans, benefs, mascotas, servs, today, firma_estado=No
     if comp_e:
         dparts.append(f"Serv:${comp_e:,.0f}")
     if masc_e:
-        dparts.append(f"Masc:${masc_e:,.0f}")
+        if masc_tarifa_unit is not None:
+            dparts.append(f"Masc:${masc_e:,.0f}({len(mascotas)}x${masc_tarifa_unit:,.0f})")
+        else:
+            dparts.append(f"Masc:${masc_e:,.0f}")
     if v_seg:
-        dparts.append(f"Seg:${v_seg:,.0f}")
+        dparts.append(f"Aux:${v_seg:,.0f}")
     if v_desc:
         dparts.append(f"Desc:-${v_desc:,.0f}")
     desg_txt = " + ".join(dparts) if dparts else "—"
+
+    # Validación Circular 001-25: Auxilio económico (máx 60 años del titular, $1.000 por millón)
+    if es_jardines_exequial and venta_nueva and v_seg > 0:
+        edad_tit_aux = age_at(pdate(ci.get("fecha_nacimiento")), ref)
+        if edad_tit_aux is None:
+            for be, a in zip(benefs, ages):
+                if norm(be.get("rol")) == "INSCRITO PRINCIPAL":
+                    edad_tit_aux = a
+                    break
+        if edad_tit_aux is not None and edad_tit_aux > 60:
+            fail(P_EXCEDENTES, "Auxilio económico fuera de edad máxima", f"Titular con {edad_tit_aux} años (máximo 60 años para auxilio económico de ${v_seg:,.0f}).")
+        if abs(v_seg % 1000.0) >= 1:
+            fail(P_LIQUIDACION, "Auxilio económico no es múltiplo de $1.000", f"Auxilio registrado en ${v_seg:,.0f} (Circular 001-25: $1.000 por cada millón).")
 
     dif_total = (v_tot - val_esp) if (venta_nueva and v_tot > 0 and abs(v_tot - val_esp) >= TOL) else 0.0
     calc = {
